@@ -6,6 +6,6 @@
     "buffer_duration": 20,
     "audio_gain": 1.0,
     "controls": {
-        "FrameRate": 60
+        "FrameRate": 50
     }
 }

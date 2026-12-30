@@ -1,106 +1,124 @@
 import json
 import os
-import shutil
 from subprocess import check_output
+from threading import RLock
 import time
 from picamera2 import Picamera2
 from picamera2.encoders import H264Encoder
 from picamera2.outputs import CircularOutput
 from PIL import Image
 
-VIDEO_BUFFER_FILE = "buffer.h264"
+from json_file import ensure_config
 
-if not os.path.exists("camera_config.json"):
-    shutil.copy("default_camera_config.json", "camera_config.json")
+VIDEO_BUFFER_FILE = "buffer.h264"
+SNAPSHOT_FILE = "snapshot.jpg"
+FRAME_TIMEOUT_S = 10
+
+ensure_config("camera_config.json", "default_camera_config.json")
+
+# The state machine, web server and Slack threads all use the camera. Hold this
+# while opening, starting, stopping or reconfiguring it.
+camera_lock = RLock()
 
 _picam2 = None
 _encoder = None
-_cfg = None
+_cfg = None  # the config the open camera was set up with
 
-def _load_config():
-    global _cfg
-    with open("camera_config.json") as f:
-        _cfg = json.load(f)
-    return _cfg
+
+class CameraBusyError(RuntimeError):
+    """The camera is recording, so it can't be reconfigured."""
 
 
 def _get_camera():
-    global _picam2, _encoder
-    if _cfg is None:
-        _load_config()
+    global _picam2, _encoder, _cfg
     if _picam2 is None:
-        _picam2 = Picamera2()
-        main_size = None
-        if "width" in _cfg and "height" in _cfg:
-            main_size = {"size": (_cfg["width"], _cfg["height"])}
-        vconfig = _picam2.create_video_configuration(main=main_size, controls=_cfg.get("controls", {}))
-        _picam2.configure(vconfig)
-        _encoder = H264Encoder(_cfg["bitrate"])
+        with open("camera_config.json") as f:
+            cfg = json.load(f)
+        cam = Picamera2()
+        try:
+            main_size = None
+            if "width" in cfg and "height" in cfg:
+                main_size = {"size": (cfg["width"], cfg["height"])}
+            cam.configure(cam.create_video_configuration(main=main_size, controls=cfg.get("controls", {})))
+            encoder = H264Encoder(cfg["bitrate"])
+        except Exception:
+            cam.close()
+            raise
+        _picam2, _encoder, _cfg = cam, encoder, cfg
     return _picam2, _encoder
 
 
-def reinitialize_camera():
+def close_camera():
+    """Let go of the camera. The next use opens it again with the saved config."""
     global _picam2, _encoder
-    if _picam2 is not None:
-        if _picam2.started:
-            try:
-                _picam2.stop_encoder()
-            except Exception:
-                pass
-            _picam2.stop()
-        _picam2.close()
-        _picam2 = None
-        _encoder = None
-    _load_config()
-    _get_camera()
+    with camera_lock:
+        cam, _picam2, _encoder = _picam2, None, None
+        if cam is not None:
+            cam.close()
+
+
+def reinitialize_camera():
+    with camera_lock:
+        if _picam2 is not None and _picam2.started:
+            raise CameraBusyError("Stop recording before changing the camera config.")
+        close_camera()
+        _get_camera()
 
 
 def start_camera():
-    cam, _ = _get_camera()
-    cam.start()
+    with camera_lock:
+        cam, _ = _get_camera()
+        cam.start()
 
 
 def stop_camera():
-    cam, _ = _get_camera()
-    cam.stop()
+    with camera_lock:
+        if _picam2 is not None:
+            _picam2.stop()
 
 
 def start_recording_video():
-    cam, encoder = _get_camera()
-    if os.path.exists(VIDEO_BUFFER_FILE):
-        os.remove(VIDEO_BUFFER_FILE)
-    output = CircularOutput(
-        file=VIDEO_BUFFER_FILE,
-        buffersize=int(_cfg["fps"] * (_cfg["buffer_duration"] + 1)),
-        outputtofile=False,
-    )
-    cam.start_encoder(encoder, output)
+    with camera_lock:
+        cam, encoder = _get_camera()
+        if os.path.exists(VIDEO_BUFFER_FILE):
+            os.remove(VIDEO_BUFFER_FILE)
+        output = CircularOutput(
+            file=VIDEO_BUFFER_FILE,
+            buffersize=int(_cfg["fps"] * (_cfg["buffer_duration"] + 1)),
+            outputtofile=False,
+        )
+        cam.start_encoder(encoder, output)
 
 
 def stop_recording_video():
-    cam, _ = _get_camera()
-    cam.stop_encoder()
-
-
-SNAPSHOT_FILE = "snapshot.jpg"
+    with camera_lock:
+        if _picam2 is not None:
+            _picam2.stop_encoder()
 
 
 def capture_frame():
-    cam, _ = _get_camera()
-    was_stopped = not cam.started
-    if was_stopped:
-        cam.start()
-    frame = cam.capture_array("main")
-    if was_stopped:
-        cam.stop()
-    Image.fromarray(frame).convert("RGB").save(SNAPSHOT_FILE)
+    with camera_lock:
+        cam, _ = _get_camera()
+        was_stopped = not cam.started
+        if was_stopped:
+            cam.start()
+        try:
+            frame = cam.capture_array("main", wait=FRAME_TIMEOUT_S)
+        except TimeoutError:
+            # The abandoned request would otherwise block stop() forever.
+            cam.cancel_all_and_flush()
+            raise
+        finally:
+            if was_stopped:
+                cam.stop()
+        Image.fromarray(frame).convert("RGB").save(SNAPSHOT_FILE)
     return SNAPSHOT_FILE
 
 
 def capture_video_data():
-    cam, _ = _get_camera()
-    video_end_time = time.time()
-    cam.stop_encoder()
+    with camera_lock:
+        video_end_time = time.time()
+        stop_recording_video()
     try:
         packet_count = check_output([
             'ffprobe', '-i', VIDEO_BUFFER_FILE,
