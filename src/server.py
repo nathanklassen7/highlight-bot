@@ -21,7 +21,7 @@ from server_utils import (post_ephemeral_blocks,
                          post_file_to_channel_or_thread)
 from video_utils import capture_frame
 from camera_config import build_config_blocks, update_field, reset_config, EDITABLE_FIELDS, PRESETS, apply_preset
-from event_bus import State
+from event_bus import EventType, State
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ def _run_edit_and_upload(channel_id: str, user_id: str, segments: list[EditSegme
                 logger.error("Failed to delete temp edit file %s: %s", output_path, e)
 
 
-def init_server(event_bus=None, state_machine=None):
+def init_server(event_bus, state_machine):
     global _event_bus, _state_machine
     _event_bus = event_bus
     _state_machine = state_machine
@@ -137,26 +137,24 @@ def init_server(event_bus=None, state_machine=None):
 
 
 @app.event("app_mention")
-def handle_mention(event, say):
+def handle_mention(event):
     channel = event.get("channel")
     ts = event.get("ts")
     text = event.get("text", "").lower()
 
-    from event_bus import EventType
-
-    if "start" in text and _event_bus:
+    if "start" in text:
         _event_bus.emit(EventType.SLACK_START)
         message = "Starting recording!"
-    elif "stop" in text and _event_bus:
+    elif "stop" in text:
         _event_bus.emit(EventType.SLACK_STOP)
         message = "Stopping recording!"
-    elif "clip" in text and _event_bus:
-        if _state_machine and _state_machine.state == State.RECORDING:
+    elif "clip" in text:
+        if _state_machine.state == State.RECORDING:
             _event_bus.emit(EventType.SLACK_CLIP)
             message = "Saving clip!"
         else:
             message = "I'm sleeping! use /hl record to start recording."
-    elif "status" in text and _state_machine:
+    elif "status" in text:
         message = f"Status: {_state_machine.state.name}"
     else:
         message = f"Hey <@{event.get('user')}>!"
@@ -170,24 +168,22 @@ def handle_mention(event, say):
 
 @app.command("/hl")
 def handle_command(ack, command):
-    from event_bus import EventType
-
     command_text = command.get('text', '').strip().lower()
     channel_id = command['channel_id']
     user_id = command['user_id']
 
-    if command_text in ('record', 'start') and _event_bus:
+    if command_text in ('record', 'start'):
         _event_bus.emit(EventType.SLACK_START)
         ack('Starting recording.')
         return
 
-    if command_text == 'stop' and _event_bus:
+    if command_text == 'stop':
         _event_bus.emit(EventType.SLACK_STOP)
         ack('Stopping recording.')
         return
 
-    if command_text == 'clip' and _event_bus:
-        if _state_machine and _state_machine.state == State.RECORDING:
+    if command_text == 'clip':
+        if _state_machine.state == State.RECORDING:
             _event_bus.emit(EventType.SLACK_CLIP)
             ack('Saving clip.')
         else:
@@ -210,7 +206,7 @@ def handle_command(ack, command):
         return
 
     if command_text.startswith('config '):
-        if _state_machine and _state_machine.state != State.IDLE:
+        if _state_machine.state != State.IDLE:
             ack('Stop recording before editing config.')
             return
         parts = command_text.split(maxsplit=2)
@@ -238,12 +234,12 @@ def handle_command(ack, command):
         ack(f'Usage: /hl config <preset> or /hl config <key> <value>\nPresets: {preset_names}')
         return
 
-    if command_text == 'timeout' and _state_machine:
+    if command_text == 'timeout':
         hours = _state_machine.inactivity_timeout / 3600
         ack(f'Inactivity timeout: {hours:.2f} hours')
         return
 
-    if command_text.startswith('timeout ') and _state_machine:
+    if command_text.startswith('timeout '):
         try:
             hours = float(command_text.split(maxsplit=1)[1])
             if hours <= 0:
@@ -256,7 +252,7 @@ def handle_command(ack, command):
             ack('Usage: /hl timeout <hours>')
         return
 
-    if command_text == 'status' and _state_machine:
+    if command_text == 'status':
         ack(f'Status: {_state_machine.state.name}')
         return
 
@@ -311,9 +307,8 @@ def handle_interaction(ack, body, action):
         interaction.update_with_message("Okay!")
         return
 
-    if interaction.action_id in ("config-reset",) or \
-       interaction.action_id.startswith(("config-edit-", "config-set-")):
-        if _state_machine and _state_machine.state != State.IDLE:
+    if interaction.action_id.startswith(("config-reset", "config-edit-", "config-set-")):
+        if _state_machine.state != State.IDLE:
             interaction.update_with_message("Stop recording before editing config.")
             return
 

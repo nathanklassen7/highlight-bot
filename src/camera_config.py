@@ -78,8 +78,6 @@ def update_field(key, value):
         cfg.setdefault("controls", {})[key] = value
     else:
         cfg[key] = value
-        if key == "fps":
-            cfg.setdefault("controls", {})["FrameRate"] = value
 
     write_config(cfg)
     if field.get("reinit_camera", True):

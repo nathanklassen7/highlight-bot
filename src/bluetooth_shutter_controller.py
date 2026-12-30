@@ -16,10 +16,8 @@ logger = logging.getLogger(__name__)
 SHORT_PRESS_KEY = ecodes.KEY_VOLUMEUP
 LONG_PRESS_KEY = ecodes.KEY_ENTER
 
-# evdev key event values
+# evdev key event value for the initial press (0 is release, 2 is auto-repeat)
 KEY_DOWN = 1
-KEY_HOLD = 2
-KEY_UP = 0
 
 # How long to wait between attempts to (re)discover the input device.
 # The remote may not be connected yet at startup, and bluetooth peers

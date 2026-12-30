@@ -14,7 +14,6 @@ class ButtonController:
         self._event_bus = event_bus
         self._get_state = get_state
         self._press_time: float | None = None
-        self._long_press_fired = False
         self._long_press_timer: threading.Timer | None = None
         self._lock = threading.Lock()
         self._button = Button(BUTTON_PIN, pull_up=True, bounce_time=DEBOUNCE_S)
@@ -36,7 +35,6 @@ class ButtonController:
         print("button down")
         with self._lock:
             self._press_time = time.monotonic()
-            self._long_press_fired = False
             self._cancel_long_press_timer_locked()
 
             if self._get_state() != State.RECORDING:
@@ -65,8 +63,6 @@ class ButtonController:
                 return
             hold_duration = time.monotonic() - self._press_time
             self._press_time = None
-            if self._long_press_fired:
-                return
             print(f"short press ({hold_duration:.2f}s)")
             self._event_bus.emit(EventType.BUTTON_SHORT_PRESS)
 
@@ -75,7 +71,6 @@ class ButtonController:
             if self._press_time is None:
                 # Button was released (or state reset) before the timer ran.
                 return
-            self._long_press_fired = True
             self._press_time = None
             self._long_press_timer = None
             print(f"long press ({LONG_PRESS_TIME:.2f}s)")

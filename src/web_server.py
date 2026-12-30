@@ -18,7 +18,6 @@ app = Flask(__name__, static_folder=None)
 socketio = SocketIO(app, cors_allowed_origins="*")
 CLIPS_DIR = BASE_PATH / "clips"
 SNAPSHOTS_DIR = CLIPS_DIR / "snapshots"
-TRIMMED_DIR = BASE_PATH / "trimmed"
 
 _event_bus = None
 _state_machine = None
@@ -138,16 +137,12 @@ def trim_video(filename):
         
         if start_time is None or end_time is None or start_time >= end_time:
             return jsonify({'error': 'invalid start or end time'}), 400
-        # Ensure trimmed directory exists
-        TRIMMED_DIR.mkdir(exist_ok=True)
-        
+
         # Generate unique filename for trimmed video
         trimmed_filename = f"temp_{filename}"
         input_path = CLIPS_DIR / filename
         output_path = CLIPS_DIR / trimmed_filename
 
-        print(trimmed_filename)
-        
         # Use ffmpeg to trim the video
         duration = end_time - start_time
         command = [
@@ -172,15 +167,6 @@ def trim_video(filename):
     except Exception as e:
         print(f"Error trimming video: {e}")
         return jsonify({'error': str(e)}), 500
-
-@app.route('/clips/trimmed/<path:filename>')
-def serve_trimmed_clip(filename):
-    """Serve a trimmed video clip file."""
-    return send_file(
-        TRIMMED_DIR / filename,
-        mimetype=mimetypes.guess_type(filename)[0] or 'video/mp4',
-        conditional=True,
-    )
 
 
 @app.route('/api/snapshot', methods=['POST'])
