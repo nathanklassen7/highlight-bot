@@ -5,9 +5,6 @@ source "$SCRIPT_DIR/.env"
 set +a
 SESSION="highlight-bot"
 
-HOTSPOT_SSID="HighlightBot"
-HOTSPOT_PASSWORD="highlights"
-
 # Poll for internet connectivity (20 seconds)
 TRAVEL_MODE=0
 echo "Checking for internet connection..."
@@ -28,8 +25,8 @@ done
 tmux kill-session -t "$SESSION" 2>/dev/null
 
 if [ "$TRAVEL_MODE" -eq 1 ]; then
-    echo "Starting Wi-Fi hotspot ($HOTSPOT_SSID)..."
-    sudo nmcli device wifi hotspot ifname wlan0 ssid "$HOTSPOT_SSID" password "$HOTSPOT_PASSWORD"
+    echo "Starting Wi-Fi hotspot..."
+    python3 "$SCRIPT_DIR/src/network_utils.py"
 
     # Window 0: JACK server
     tmux new-session -d -s "$SESSION" -n jack

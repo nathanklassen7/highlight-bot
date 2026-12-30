@@ -19,7 +19,8 @@ sudo apt update && sudo apt install -y \
     python3-pip python3-venv python3-dev \
     python3-picamera2 python3-numpy python3-opencv python3-scipy python3-gpiozero \
     jackd2 libjack-jackd2-dev liblo-dev libsndfile1-dev \
-    tmux ffmpeg libcamera-apps git
+    tmux ffmpeg libcamera-apps git \
+    network-manager dnsmasq-base avahi-daemon iw
 ```
 
 ### 2. Build jack_capture from source
@@ -108,7 +109,23 @@ systemctl --user daemon-reload
 systemctl --user enable highlight-bot.service
 ```
 
-### 7. Install Tailscale (remote access)
+### 7. Set up WiFi
+
+The WiFi page needs NetworkManager, which is the default on Raspberry Pi OS Bookworm and later. Run these once:
+
+```bash
+# Turns the WiFi radio on. Use your own country code.
+sudo raspi-config nonint do_wifi_country CA
+
+# Optional: gives the Pi the address http://highlightbot.local:8080
+sudo raspi-config nonint do_hostname highlightbot
+```
+
+The user that runs the bot must be able to use `sudo` without a password. This is the default on Raspberry Pi OS.
+
+See [Connecting the Pi to a new WiFi network](#connecting-the-pi-to-a-new-wifi-network) for how to join a network.
+
+### 8. Install Tailscale (remote access)
 
 Tailscale lets you access the web server from your phone over any network.
 
@@ -119,7 +136,7 @@ sudo tailscale up
 
 Follow the printed URL to authenticate. The Pi will reconnect automatically on every boot. The web UI is then reachable at `http://<pi-tailscale-ip>:8080`.
 
-### 8. (Optional) Disable the desktop (Not required on Pi OS Lite)
+### 9. (Optional) Disable the desktop (Not required on Pi OS Lite)
 
 Free up ~400MB of RAM by booting to CLI:
 
@@ -127,7 +144,7 @@ Free up ~400MB of RAM by booting to CLI:
 sudo raspi-config nonint do_boot_behaviour B1
 ```
 
-### 9. Reboot
+### 10. Reboot
 
 ```bash
 sudo reboot
@@ -154,6 +171,29 @@ On the actual bot, the flashing red light indicates that it's recording. The gre
 When the light is flashing, the bot is always recording and pushing the red button will save the PAST 20 seconds of footage.
 When you're done, hold the clip button down until the red light flashes fast a bunch of times. It should then be off (green light on but no flashing red light).
 To wake it up, just press the clip button. It should start flashing red again.
+
+## Connecting the Pi to a new WiFi network
+
+You only need a phone. If the Pi finds no internet when it starts, it opens its own WiFi network.
+
+1. Plug in the Pi and wait about 2 minutes.
+2. On your phone, join the WiFi network **HighlightBot** with the password **highlights**. If the phone warns that there is no internet, stay connected.
+3. Open **http://10.42.0.1:8080/wifi**.
+4. Tap your network, type its password and tap **Connect**. For a hidden network, tap **Other network...**.
+5. Your phone loses HighlightBot while the Pi switches. Connect the phone to the new network. The page finds the Pi there and shows its new address.
+
+If joining fails, the Pi goes back to the network it was on, or to HighlightBot, within about 2 minutes. Reconnect your phone to it and the page shows the reason.
+
+After joining, the Pi is at `http://<hostname>.local:8080`, for example `http://highlightbot.local:8080`. The page also shows its IP address, for phones that cannot open `.local` addresses. The Tailscale address keeps working on every network with internet.
+
+Good to know:
+
+- The Pi remembers every network it has joined and reconnects to them by itself, also after a restart.
+- If the Pi loses its network while running, it opens HighlightBot after about a minute. It then looks for a saved network with internet every 5 minutes, unless a phone is connected to HighlightBot.
+- **Switch to Hotspot** on the WiFi page keeps HighlightBot open until you join a network or restart the Pi.
+- If the Pi has joined a network but your phone cannot reach it, that network probably blocks devices from seeing each other. If it also has no internet, restart the Pi to get HighlightBot back.
+- Networks that need a username or a browser sign-in are not supported.
+- If the Pi started without internet, restart it after joining a network to turn on the Slack commands.
 
 ## Slack commands
 
@@ -194,3 +234,11 @@ Add to `/boot/firmware/config.txt`:
 ```ini
 gpu_mem=16
 ```
+
+## Tests
+
+```bash
+python3 -m unittest discover tests
+```
+
+These cover the WiFi code and need no Pi. They replace the system's network commands with `tests/fake_network.py`.

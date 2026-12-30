@@ -9,6 +9,7 @@ from event_bus import EventBus
 from bluetooth_shutter_controller import BluetoothShutterController
 from button_controller import ButtonController
 from led_controller import LedController
+from network_utils import start_watchdog
 from recording_manager import RecordingManager
 from state_machine import StateMachine
 from web_server import init_web_server
@@ -43,6 +44,7 @@ def main():
         threading.Thread(target=init_server, args=(event_bus, sm), daemon=True).start()
 
     threading.Thread(target=init_web_server, args=(event_bus, sm), daemon=True).start()
+    start_watchdog()
 
     button.start()
     bt_shutter.start()
