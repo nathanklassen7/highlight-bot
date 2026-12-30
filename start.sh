@@ -39,7 +39,7 @@ if [ "$TRAVEL_MODE" -eq 1 ]; then
 
     # Window 1: main app (travel mode — no Slack server)
     tmux new-window -t "$SESSION" -n app
-    tmux send-keys -t "$SESSION:app" "cd $SCRIPT_DIR && source env/bin/activate && TRAVEL_MODE=1 python3 src/main.py" Enter
+    tmux send-keys -t "$SESSION:app" "cd $SCRIPT_DIR && source env/bin/activate && until TRAVEL_MODE=1 python3 src/main.py; do echo 'App crashed, restarting in 5s'; sleep 5; done" Enter
 else
     # Window 0: JACK server
     tmux new-session -d -s "$SESSION" -n jack
@@ -58,5 +58,5 @@ else
 
     # Window 1: main app (normal mode — Slack + web server)
     tmux new-window -t "$SESSION" -n app
-    tmux send-keys -t "$SESSION:app" "cd $SCRIPT_DIR && source env/bin/activate && python3 src/main.py" Enter
+    tmux send-keys -t "$SESSION:app" "cd $SCRIPT_DIR && source env/bin/activate && until python3 src/main.py; do echo 'App crashed, restarting in 5s'; sleep 5; done" Enter
 fi
