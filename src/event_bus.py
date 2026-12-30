@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from queue import Queue, Empty
 
@@ -24,6 +25,7 @@ class State(Enum):
 @dataclass
 class Event:
     type: EventType
+    time: float = field(default_factory=time.monotonic)
 
 
 class EventBus:
