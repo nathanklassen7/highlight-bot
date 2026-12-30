@@ -10,6 +10,7 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 from clip_db import ClipPrefixError, resolve_clip_prefix
 from consts import CLIP_DIRECTORY
 from edit_utils import EditSegment, SLOWMO_SPEED, stitch_segments
+from ffmpeg_utils import remove_temp_file
 from interactions.BlockInteraction import BlockInteraction
 from file_management.delete_clips import delete_all_clips, delete_clip
 from file_management.file_read_lock import file_read_lock
@@ -121,11 +122,7 @@ def _run_edit_and_upload(channel_id: str, user_id: str, segments: list[EditSegme
             user_id,
         )
     finally:
-        if output_path and os.path.isfile(output_path):
-            try:
-                os.unlink(output_path)
-            except OSError as e:
-                logger.error("Failed to delete temp edit file %s: %s", output_path, e)
+        remove_temp_file(output_path)
 
 
 def init_server(event_bus, state_machine):

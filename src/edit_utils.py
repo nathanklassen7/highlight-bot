@@ -1,12 +1,12 @@
 """Stitch trimmed clip segments into a single MP4 via ffmpeg."""
 
 import logging
-import subprocess
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
 from consts import CLIP_DIRECTORY
+from ffmpeg_utils import has_audio_stream, run_ffmpeg
 
 logger = logging.getLogger(__name__)
 
@@ -23,30 +23,6 @@ class EditSegment:
     @property
     def duration(self) -> float:
         return self.end - self.start
-
-
-def _has_audio_stream(path: str) -> bool:
-    try:
-        result = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "quiet",
-                "-select_streams",
-                "a",
-                "-show_entries",
-                "stream=index",
-                "-of",
-                "csv=p=0",
-                path,
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return bool(result.stdout.strip())
-    except OSError:
-        return False
 
 
 def _video_filter(i: int, seg: EditSegment) -> str:
@@ -80,71 +56,34 @@ def stitch_segments(segments: list[EditSegment]) -> str:
             raise FileNotFoundError(f"Clip file not found: {seg.path}")
 
     n = len(segments)
-    has_audio = [_has_audio_stream(seg.path) for seg in segments]
-    keep_audio = all(has_audio)
+    keep_audio = all(has_audio_stream(seg.path) for seg in segments)
 
     output_path = f"{CLIP_DIRECTORY}edit_{uuid.uuid4().hex}.mp4"
-    cmd = ["ffmpeg", "-y"]
 
-    for seg in segments:
-        cmd += ["-i", seg.path]
-
+    args: list[str] = []
     filter_parts: list[str] = []
-    concat_inputs: list[str] = []
-
-    if keep_audio:
-        for i, seg in enumerate(segments):
-            filter_parts.append(_video_filter(i, seg))
+    concat_inputs = ""
+    for i, seg in enumerate(segments):
+        args += ["-i", seg.path]
+        filter_parts.append(_video_filter(i, seg))
+        concat_inputs += f"[v{i}]"
+        if keep_audio:
             filter_parts.append(_audio_filter(i, seg))
-            concat_inputs.append(f"[v{i}][a{i}]")
-        filter_parts.append(
-            f"{''.join(concat_inputs)}concat=n={n}:v=1:a=1[outv][outa]"
-        )
-        filter_complex = ";".join(filter_parts)
-        cmd += [
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "[outv]",
-            "-map",
-            "[outa]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-c:a",
-            "aac",
-            "-ac",
-            "1",
-            output_path,
-        ]
-    else:
-        for i, seg in enumerate(segments):
-            filter_parts.append(_video_filter(i, seg))
-            concat_inputs.append(f"[v{i}]")
-        filter_parts.append(f"{''.join(concat_inputs)}concat=n={n}:v=1:a=0[outv]")
-        filter_complex = ";".join(filter_parts)
-        cmd += [
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "[outv]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-an",
-            output_path,
-        ]
+            concat_inputs += f"[a{i}]"
+    filter_parts.append(
+        f"{concat_inputs}concat=n={n}:v=1:a={int(keep_audio)}[outv]"
+        + ("[outa]" if keep_audio else "")
+    )
+
+    args += [
+        "-filter_complex", ";".join(filter_parts),
+        "-map", "[outv]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+    ]
+    if keep_audio:
+        args += ["-map", "[outa]", "-c:a", "aac", "-ac", "1"]
+    args.append(output_path)
 
     logger.info("Stitching %d segments -> %s", n, output_path)
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        logger.error("ffmpeg stitch failed: %s", result.stderr)
-        raise RuntimeError(f"ffmpeg failed: {result.stderr[-500:] if result.stderr else 'unknown error'}")
-
+    run_ffmpeg(args)
     return output_path
