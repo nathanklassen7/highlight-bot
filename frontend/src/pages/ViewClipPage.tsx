@@ -12,13 +12,19 @@ import type { Clip, Session } from "../types";
 
 export function ViewClipPage() {
   const { "*": filename } = useParams();
+  if (!filename) return <p>Clip not found</p>;
+  // The key gives each clip a fresh player and trim range when following a
+  // link from one clip to another.
+  return <ViewClip key={filename} filename={filename} />;
+}
+
+function ViewClip({ filename }: { filename: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [clip, setClip] = useState<Clip | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [sessionIndex, setSessionIndex] = useState(0);
 
   useEffect(() => {
-    if (!filename) return;
     getSessions().then((sessions) => {
       for (let i = 0; i < sessions.length; i++) {
         const found = sessions[i].find((c) => c.filename === filename);
@@ -31,8 +37,6 @@ export function ViewClipPage() {
       }
     });
   }, [filename]);
-
-  if (!filename) return <p>Clip not found</p>;
 
   return (
     <>
