@@ -6,6 +6,7 @@ env/
 .env
 
 /clips/
+clips.db*
 /testclips/
 buffer.h264
 buffer.wav
@@ -14,6 +15,8 @@ snapshot.jpg
 camera_config.json
 audio_config.json
 settings.json
+.DS_Store
 
 # Frontend
 frontend/node_modules/
+*.tsbuildinfo
