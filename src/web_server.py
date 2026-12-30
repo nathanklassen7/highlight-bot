@@ -1,15 +1,21 @@
+import json
+import mimetypes
+import subprocess
+import time
+from pathlib import Path
+from threading import Thread
+
 from flask import Flask, send_file, send_from_directory, jsonify, request
 from flask_socketio import SocketIO
-from pathlib import Path
-import mimetypes
-import time
-from threading import Thread
-import json
-from clip_db import get_sessions_from_db, get_clip_by_filename
-from file_management.delete_clips import delete_clip as db_delete_clip
+
+from clip_db import get_all_clips, get_clip_by_filename, get_sessions_from_db
+from event_bus import EventType, State
+from file_management.delete_clips import delete_clip
 from network_utils import get_wifi_status, connect_wifi, enable_hotspot, forget_network
 
-import subprocess
+# camera_config and video_utils need picamera2, so the routes that use them
+# import them on demand. That keeps `python3 src/web_server.py` usable for
+# frontend work on a machine without a camera.
 
 BASE_PATH = Path(__file__).parent.parent
 FRONTEND_DIST = BASE_PATH / "frontend" / "dist"
@@ -52,7 +58,6 @@ def monitor_clips():
     The fingerprint includes snapshot counts so background thumbnail writes
     also trigger an update without requiring a new clip row.
     """
-    from clip_db import get_all_clips
     last_fingerprint: frozenset = frozenset()
     while True:
         current_fingerprint = frozenset(
@@ -64,6 +69,11 @@ def monitor_clips():
             last_fingerprint = current_fingerprint
         time.sleep(1)
 
+
+def _camera_is_idle():
+    return not _state_machine or _state_machine.state == State.IDLE
+
+
 @app.route('/api/bot/status')
 def bot_status():
     if not _state_machine:
@@ -73,7 +83,6 @@ def bot_status():
 
 @app.route('/api/bot/action', methods=['POST'])
 def bot_action():
-    from event_bus import EventType
     if not _event_bus:
         return jsonify({'error': 'Bot not initialized'}), 500
 
@@ -121,7 +130,7 @@ def api_delete_clip(filename):
     if not file_path.exists() and not get_clip_by_filename(filename):
         return jsonify({'error': 'File not found'}), 404
     try:
-        db_delete_clip(filename)
+        delete_clip(filename)
         return jsonify({'status': 'ok'})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -189,7 +198,7 @@ def serve_snapshot():
 
 @app.route('/api/config')
 def api_config_get():
-    from camera_config import read_config, EDITABLE_FIELDS, _get_field_value, PRESETS, get_current_preset
+    from camera_config import read_config, EDITABLE_FIELDS, get_field_value, PRESETS, get_current_preset
     cfg = read_config()
     fields = []
     for key, field in EDITABLE_FIELDS.items():
@@ -197,7 +206,7 @@ def api_config_get():
             'key': key,
             'label': field['label'],
             'type': field['type'],
-            'value': _get_field_value(cfg, key),
+            'value': get_field_value(cfg, key),
         })
     timeout_hours = _state_machine.inactivity_timeout / 3600 if _state_machine else None
     return jsonify({
@@ -211,8 +220,7 @@ def api_config_get():
 @app.route('/api/config/preset', methods=['POST'])
 def api_config_preset():
     from camera_config import apply_preset
-    from event_bus import State
-    if _state_machine and _state_machine.state != State.IDLE:
+    if not _camera_is_idle():
         return jsonify({'error': 'Stop recording before changing preset.'}), 400
 
     data = request.json
@@ -227,8 +235,7 @@ def api_config_preset():
 @app.route('/api/config', methods=['POST'])
 def api_config_update():
     from camera_config import update_field, EDITABLE_FIELDS
-    from event_bus import State
-    if _state_machine and _state_machine.state != State.IDLE:
+    if not _camera_is_idle():
         return jsonify({'error': 'Stop recording before editing config.'}), 400
 
     data = request.json
@@ -263,8 +270,7 @@ def api_config_timeout():
 @app.route('/api/config/reset', methods=['POST'])
 def api_config_reset():
     from camera_config import reset_config
-    from event_bus import State
-    if _state_machine and _state_machine.state != State.IDLE:
+    if not _camera_is_idle():
         return jsonify({'error': 'Stop recording before resetting config.'}), 400
 
     reset_config()

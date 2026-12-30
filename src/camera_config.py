@@ -85,7 +85,7 @@ def update_field(key, value):
     return cfg
 
 
-def _get_field_value(cfg, key):
+def get_field_value(cfg, key):
     field = EDITABLE_FIELDS[key]
     if field.get("control"):
         return cfg.get("controls", {}).get(key)
@@ -102,7 +102,7 @@ def build_config_blocks():
     ]
 
     for key, field in EDITABLE_FIELDS.items():
-        value = _get_field_value(cfg, key)
+        value = get_field_value(cfg, key)
         display = str(value) if value is not None else "not set"
         blocks.append({
             "type": "section",

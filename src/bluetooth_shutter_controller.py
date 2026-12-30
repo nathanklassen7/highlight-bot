@@ -33,6 +33,14 @@ DISCOVERY_RETRY_S = 2.0
 DEVICE_NAME = os.environ.get("BT_SHUTTER_DEVICE_NAME", "AB Shutter3")
 
 
+def _release(device: evdev.InputDevice):
+    for action in (device.ungrab, device.close):
+        try:
+            action()
+        except Exception:
+            pass
+
+
 class BluetoothShutterController:
     def __init__(self, event_bus: EventBus):
         self._event_bus = event_bus
@@ -56,14 +64,7 @@ class BluetoothShutterController:
         # Closing the device unblocks the read_loop with an OSError.
         device = self._device
         if device is not None:
-            try:
-                device.ungrab()
-            except Exception:
-                pass
-            try:
-                device.close()
-            except Exception:
-                pass
+            _release(device)
         if self._thread is not None:
             self._thread.join(timeout=1.0)
             self._thread = None
@@ -97,14 +98,7 @@ class BluetoothShutterController:
             except Exception:
                 logger.exception("Bluetooth shutter listener crashed")
             finally:
-                try:
-                    device.ungrab()
-                except Exception:
-                    pass
-                try:
-                    device.close()
-                except Exception:
-                    pass
+                _release(device)
                 self._device = None
 
     def _find_device(self) -> evdev.InputDevice | None:
