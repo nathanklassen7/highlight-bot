@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ThumbnailCycler } from "./ThumbnailCycler";
-import { deleteClip, shareClipFile } from "../../api/clips";
+import { useClipActions } from "../../hooks/useClipActions";
 import type { Clip } from "../../types";
 
 interface ClipCardProps {
@@ -10,36 +9,16 @@ interface ClipCardProps {
 }
 
 export function ClipCard({ clip, onDeleted }: ClipCardProps) {
-  const [sharing, setSharing] = useState(false);
   const label = clip.created_at
     ? clip.created_at.slice(0, 19).replace("T", " ")
     : clip.filename;
   const sizeMB = (clip.size / 1024 / 1024).toFixed(2);
 
-  async function handleShare() {
-    setSharing(true);
-    try {
-      await shareClipFile(clip.filename);
-    } catch (e: unknown) {
-      if (e instanceof Error && e.name !== "AbortError") {
-        alert(
-          'Sharing not available over HTTP. To save to Camera Roll, long-press the video and tap "Save to Photos".',
-        );
-      }
-    } finally {
-      setSharing(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!confirm(`Delete clip from ${label}?`)) return;
-    const data = await deleteClip(clip.filename);
-    if (data.status === "ok") {
-      onDeleted();
-    } else {
-      alert("Error: " + (data.error ?? "Unknown error"));
-    }
-  }
+  const { sharing, handleShare, handleDelete } = useClipActions(
+    clip.filename,
+    `clip from ${label}`,
+    onDeleted,
+  );
 
   return (
     <div className="bg-white rounded-lg shadow-sm overflow-hidden transition-transform hover:-translate-y-0.5">
