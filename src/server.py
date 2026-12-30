@@ -291,6 +291,34 @@ def handle_command(ack, command):
         post_ephemeral_blocks(channel_id, blocks, user_id)
 
 
+def _delete_all(interaction: BlockInteraction):
+    delete_all_clips()
+    interaction.update_with_message("Deleted all clips!")
+
+
+def _delete_clip(interaction: BlockInteraction):
+    delete_clip(interaction.button_value)
+    interaction.refresh_blocks()
+
+
+# action_id -> (description for error messages, handler). All of these hold
+# file_read_lock while they run.
+QUICK_ACTIONS = {
+    "refresh": ("refreshing blocks", lambda i: i.refresh_blocks()),
+    "dismiss": ("dismissing", lambda i: i.update_with_message("Okay!")),
+    "delete-all": ("deleting all clips", _delete_all),
+    "delete-clip": ("deleting clip", _delete_clip),
+}
+# These start a thread that releases file_read_lock when it finishes, so the
+# lock is only released here if they fail before the thread starts.
+BACKGROUND_ACTIONS = {
+    "collect-all": ("collecting all clips", lambda i: collect_session_or_all(i, collect_all=True)),
+    "collect-session": ("collecting session", lambda i: collect_session_or_all(i, collect_all=False)),
+    "preview-clip": ("previewing clip", preview_clip),
+    "preview-session": ("previewing session", preview_session),
+}
+
+
 @app.action(re.compile(".*"))
 def handle_interaction(ack, body, action):
     ack()
@@ -354,73 +382,21 @@ def handle_interaction(ack, body, action):
 
     file_read_lock.acquire()
 
-    if interaction.action_id == "refresh":
+    if interaction.action_id in QUICK_ACTIONS:
+        description, handler = QUICK_ACTIONS[interaction.action_id]
         try:
-            interaction.refresh_blocks()
+            handler(interaction)
         except Exception as e:
-            interaction.update_with_message(f"Error refreshing blocks: {e}")
+            interaction.update_with_message(f"Error {description}: {e}")
         finally:
             file_read_lock.release()
-        return
-
-    if interaction.action_id == "dismiss":
+    elif interaction.action_id in BACKGROUND_ACTIONS:
+        description, handler = BACKGROUND_ACTIONS[interaction.action_id]
         try:
-            interaction.update_with_message("Okay!")
-        finally:
-            file_read_lock.release()
-        return
-
-    if interaction.action_id == "delete-all":
-        try:
-            delete_all_clips()
-            interaction.update_with_message("Deleted all clips!")
-        except Exception as e:
-            interaction.update_with_message(f"Error deleting all clips: {e}")
-        finally:
-            file_read_lock.release()
-        return
-
-    if interaction.action_id == "delete-clip":
-        try:
-            delete_clip(interaction.button_value)
-            interaction.refresh_blocks()
-        except Exception as e:
-            interaction.update_with_message(f"Error deleting clip: {e}")
-        finally:
-            file_read_lock.release()
-        return
-
-    if interaction.action_id == "collect-all":
-        try:
-            collect_session_or_all(interaction, collect_all=True)
+            handler(interaction)
         except Exception as e:
             file_read_lock.release()
-            interaction.update_with_message(f"Error collecting all clips: {e}")
-        return
-
-    if interaction.action_id == "collect-session":
-        try:
-            collect_session_or_all(interaction, collect_all=False)
-        except Exception as e:
-            file_read_lock.release()
-            interaction.update_with_message(f"Error collecting session: {e}")
-        return
-
-    if interaction.action_id == "preview-clip":
-        try:
-            preview_clip(interaction)
-        except Exception as e:
-            file_read_lock.release()
-            interaction.update_with_message(f"Error previewing clip: {e}")
-        return
-
-    if interaction.action_id == "preview-session":
-        try:
-            preview_session(interaction)
-        except Exception as e:
-            file_read_lock.release()
-            interaction.update_with_message(f"Error previewing session: {e}")
-        return
-
-    file_read_lock.release()
-    logger.warning(f"Unhandled action_id: {interaction.action_id}")
+            interaction.update_with_message(f"Error {description}: {e}")
+    else:
+        file_read_lock.release()
+        logger.warning(f"Unhandled action_id: {interaction.action_id}")
