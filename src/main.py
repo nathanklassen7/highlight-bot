@@ -21,10 +21,28 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+SLACK_RETRY_S = 30
+
+
+def run_slack(event_bus, sm):
+    """Stay connected to Slack. An outage must never stop the bot itself."""
+    if not (os.environ.get('SLACK_BOT_TOKEN') and os.environ.get('SLACK_APP_TOKEN')):
+        logger.error("SLACK_BOT_TOKEN or SLACK_APP_TOKEN is not set, running without Slack")
+        return
+    while True:
+        try:
+            from server import init_server  # contacts Slack as soon as it is imported
+            init_server(event_bus, sm)
+        except Exception as e:
+            logger.error("Slack is unavailable, retrying in %ds: %s", SLACK_RETRY_S, e)
+        time.sleep(SLACK_RETRY_S)
+
+
 def main():
     time.sleep(1)
     os.makedirs(CLIP_DIRECTORY, exist_ok=True)
     os.makedirs(SNAPSHOT_DIRECTORY, exist_ok=True)
+    remove_leftover_temp_files()
     init_db()
 
     event_bus = EventBus()

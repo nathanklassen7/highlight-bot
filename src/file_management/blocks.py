@@ -17,12 +17,12 @@ def actions_row(elements: list[dict]) -> dict:
     return {"type": "actions", "elements": elements}
 
 
-def get_collect_session_button(session_index: int):
-    return _button("Collect session", "collect-session", str(session_index), "primary")
+def get_collect_session_button(first_filename: str):
+    return _button("Collect session", "collect-session", first_filename, "primary")
 
 
-def get_preview_session_button(session_index: int):
-    return _button("Preview session", "preview-session", str(session_index))
+def get_preview_session_button(first_filename: str):
+    return _button("Preview session", "preview-session", first_filename)
 
 
 def delete_clip_button(file_name: str):

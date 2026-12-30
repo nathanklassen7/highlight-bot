@@ -130,7 +130,11 @@ def init_server(event_bus, state_machine):
     _event_bus = event_bus
     _state_machine = state_machine
     handler = SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"])
-    handler.start()
+    try:
+        handler.start()
+    except Exception:
+        handler.close()
+        raise
 
 
 @app.event("app_mention")
@@ -213,17 +217,19 @@ def handle_command(ack, command):
                 try:
                     apply_preset(preset_or_key)
                     ack(f'Applied preset: {preset_or_key}')
-                except ValueError as e:
+                except Exception as e:
                     ack(f'Error: {e}')
                 return
         if len(parts) == 3:
             _, key, value = parts
+            # Names such as ExposureTime are case-sensitive in the config file.
+            key = next((k for k in EDITABLE_FIELDS if k.lower() == key), key)
             if key in EDITABLE_FIELDS:
                 try:
                     update_field(key, value)
                     ack(f'Updated {key} to {value}.')
-                except (ValueError, TypeError) as e:
-                    ack(f'Invalid value: {e}')
+                except Exception as e:
+                    ack(f'Error: {e}')
                 return
             ack(f'Unknown config key: {key}')
             return
@@ -239,14 +245,14 @@ def handle_command(ack, command):
     if command_text.startswith('timeout '):
         try:
             hours = float(command_text.split(maxsplit=1)[1])
-            if hours <= 0:
-                ack('Timeout must be positive.')
-                return
-            _state_machine.inactivity_timeout = hours * 3600
-            _state_machine.save_timeout()
-            ack(f'Inactivity timeout set to {hours:.2f} hours.')
         except ValueError:
             ack('Usage: /hl timeout <hours>')
+            return
+        try:
+            _state_machine.set_inactivity_timeout(hours)
+            ack(f'Inactivity timeout set to {hours:.2f} hours.')
+        except ValueError as e:
+            ack(str(e))
         return
 
     if command_text == 'status':
@@ -372,15 +378,13 @@ def handle_interaction(ack, body, action):
                 update_field(key, value)
                 blocks = build_config_blocks()
                 interaction.update_blocks(blocks, "Camera config")
-            except (ValueError, TypeError) as e:
-                interaction.update_with_message(f"Invalid value: {e}")
+            except Exception as e:
+                interaction.update_with_message(f"Error: {e}")
         return
 
-    if file_read_lock.locked():
+    if not file_read_lock.acquire(blocking=False):
         interaction.update_with_message("I'm busy right now, try again later!")
         return
-
-    file_read_lock.acquire()
 
     if interaction.action_id in QUICK_ACTIONS:
         description, handler = QUICK_ACTIONS[interaction.action_id]
