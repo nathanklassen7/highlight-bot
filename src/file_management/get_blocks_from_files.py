@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Optional, Union
+from typing import Optional
 
 from file_management.blocks import (
     action_row,
@@ -14,11 +14,15 @@ from file_management.blocks import (
 from file_management.get_sessions import get_sessions
 from get_clip_age import get_clip_age
 
+# Slack rejects messages with more blocks than this.
+MAX_BLOCKS = 50
+
 
 def get_blocks_from_files(
-    currently_collecting: Optional[Union[int, str]] = None,
+    currently_collecting: Optional[str] = None,
     include_ids: bool = False,
 ):
+    """Build the clip list. currently_collecting is a session's first filename, or "all"."""
     blocks = []
 
     sessions = get_sessions()
@@ -32,7 +36,7 @@ def get_blocks_from_files(
         }]
 
     for session_index, session in enumerate(sessions):
-        is_collecting = session_index == currently_collecting or currently_collecting == "all"
+        is_collecting = session[0] == currently_collecting or currently_collecting == "all"
         session_number = session_index + 1
         blocks.append({
             "type": "section",
@@ -45,8 +49,8 @@ def get_blocks_from_files(
             blocks.append(actions_row([loading_button]))
         else:
             blocks.append(actions_row([
-                get_collect_session_button(session_index),
-                get_preview_session_button(session_index),
+                get_collect_session_button(session[0]),
+                get_preview_session_button(session[0]),
             ]))
 
         for file_name in session:
@@ -70,6 +74,19 @@ def get_blocks_from_files(
                     preview_clip_button(file_name),
                     delete_clip_button(file_name),
                 ]))
+
+    if len(blocks) >= MAX_BLOCKS:
+        # Leave room for this note and the buttons at the end. Every row is a
+        # title followed by its buttons, so cut at an even number.
+        shown = blocks[:MAX_BLOCKS - 2]
+        hidden_count = sum(
+            block["type"] == "section" and block["text"]["type"] == "plain_text"
+            for block in blocks[MAX_BLOCKS - 2:]
+        )
+        blocks = shown + [{
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": f"_{hidden_count} newer clips not shown. Collect or delete some to see them._"},
+        }]
 
     if currently_collecting is None:
         blocks.append(action_row)
