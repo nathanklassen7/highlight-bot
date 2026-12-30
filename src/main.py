@@ -6,6 +6,7 @@ import time
 from clip_db import init_db
 from consts import CLIP_DIRECTORY, SNAPSHOT_DIRECTORY
 from event_bus import EventBus
+from ffmpeg_utils import remove_leftover_temp_files
 from bluetooth_shutter_controller import BluetoothShutterController
 from button_controller import ButtonController
 from led_controller import LedController
@@ -39,8 +40,7 @@ def main():
     if disable_slack or travel_mode:
         logger.info("Starting web server only (no Slack)")
     else:
-        from server import init_server
-        threading.Thread(target=init_server, args=(event_bus, sm), daemon=True).start()
+        threading.Thread(target=run_slack, args=(event_bus, sm), daemon=True).start()
 
     threading.Thread(target=init_web_server, args=(event_bus, sm), daemon=True).start()
 
