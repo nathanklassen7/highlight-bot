@@ -12,7 +12,7 @@ _local = threading.local()
 
 def _get_conn() -> sqlite3.Connection:
     if not hasattr(_local, "conn") or _local.conn is None:
-        _local.conn = sqlite3.connect(str(DB_PATH))
+        _local.conn = sqlite3.connect(str(DB_PATH), timeout=10)
         _local.conn.row_factory = sqlite3.Row
         _local.conn.execute("PRAGMA journal_mode=WAL")
     return _local.conn
@@ -105,18 +105,20 @@ def delete_clip_record(filename: str):
     conn.commit()
 
 
-def delete_all_clip_records():
+def update_clip_snapshots(filename: str, snapshots: list[str]) -> bool:
+    """Returns False if the clip no longer exists."""
     conn = _get_conn()
-    conn.execute("DELETE FROM clips")
-    conn.commit()
-
-
-def update_clip_snapshots(filename: str, snapshots: list[str]):
-    conn = _get_conn()
-    conn.execute(
+    cursor = conn.execute(
         "UPDATE clips SET snapshots = ? WHERE filename = ?",
         (json.dumps(snapshots), filename),
     )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def update_clip_duration(filename: str, duration: float):
+    conn = _get_conn()
+    conn.execute("UPDATE clips SET duration = ? WHERE filename = ?", (duration, filename))
     conn.commit()
 
 
