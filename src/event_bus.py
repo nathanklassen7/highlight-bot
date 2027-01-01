@@ -7,9 +7,9 @@ from queue import Queue, Empty
 class EventType(Enum):
     BUTTON_SHORT_PRESS = auto()
     BUTTON_LONG_PRESS = auto()
-    SLACK_CLIP = auto()
-    SLACK_START = auto()
-    SLACK_STOP = auto()
+    WEB_CLIP = auto()
+    WEB_START = auto()
+    WEB_STOP = auto()
     ENCODE_OK = auto()
     ENCODE_FAIL = auto()
     INACTIVITY_TIMEOUT = auto()

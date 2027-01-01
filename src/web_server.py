@@ -103,9 +103,9 @@ def bot_action():
 
     action = request.json.get('action')
     actions = {
-        'start': EventType.SLACK_START,
-        'stop': EventType.SLACK_STOP,
-        'clip': EventType.SLACK_CLIP,
+        'start': EventType.WEB_START,
+        'stop': EventType.WEB_STOP,
+        'clip': EventType.WEB_CLIP,
         'poke': EventType.POKE,
     }
     event_type = actions.get(action)
