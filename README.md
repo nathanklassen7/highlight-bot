@@ -158,6 +158,8 @@ The bot will start automatically on boot.
 
 Use the web page at `http://<pi-address>:8080` to start and stop recording, save a clip, change the camera settings, and watch, trim, download or delete clips. Clips stay on the Pi until you delete them.
 
+Clips recorded less than 10 minutes apart form a session. On the clips page, **Download zip** saves a whole session as one file, **Delete session** deletes one session and **Delete all** deletes every clip on the page. Both deletes ask first and say how many clips they will remove. A clip saved after you tap the button is kept. An interrupted zip download starts again from the beginning.
+
 On the actual bot, the flashing red light indicates that it's recording. The green light should always be on — if it's not, there's an issue with the script.
 When the light is flashing, the bot is always recording and pushing the red button will save the PAST 20 seconds of footage.
 When you're done, hold the clip button down until the red light flashes fast a bunch of times. It should then be off (green light on but no flashing red light).

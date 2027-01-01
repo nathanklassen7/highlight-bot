@@ -43,7 +43,7 @@ export function TrimControls({ filename, videoRef }: TrimControlsProps) {
     try {
       const res = await trimClip(filename, startVal / 60, endVal / 60);
       if (res.error) {
-        alert("Error trimming video");
+        alert(`Error trimming video: ${res.error}`);
       } else {
         window.location.reload();
       }
