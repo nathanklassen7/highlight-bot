@@ -1,11 +1,24 @@
+import logging
 import threading
 from event_bus import EventBus, EventType
 from audio_utils import capture_audio_data, start_recording_audio, stop_recording_audio
 from video_utils import (
-    capture_video_data, start_camera, stop_camera,
+    capture_video_data, close_camera, start_camera, stop_camera,
     start_recording_video, stop_recording_video,
 )
-from encoding_utils import encode_video, generate_snapshots
+from encoding_utils import encode_video
+from snapshots import generate_snapshots
+
+logger = logging.getLogger(__name__)
+
+
+def _run_all(*steps):
+    """Run every step even if an earlier one fails."""
+    for step in steps:
+        try:
+            step()
+        except Exception:
+            logger.exception("%s failed", step.__name__)
 
 
 class RecordingManager:
@@ -17,14 +30,17 @@ class RecordingManager:
         self.restart_buffers()
 
     def stop(self):
-        stop_recording_video()
-        stop_recording_audio()
-        stop_camera()
+        _run_all(stop_recording_video, stop_recording_audio, stop_camera)
+
+    def reset(self):
+        """Stop after a failure and close the camera, so the next start opens it afresh."""
+        _run_all(stop_recording_video, stop_recording_audio, close_camera)
 
     def restart_buffers(self):
         """Restart the circular buffers without cycling the camera."""
         start_recording_video()
-        start_recording_audio()
+        # A clip without sound beats no clip.
+        _run_all(start_recording_audio)
 
     def refresh_buffers(self):
         """Stop and restart the circular buffers to prevent long-running encoder issues."""
@@ -55,17 +71,14 @@ class RecordingManager:
         ).start()
 
     def _encode_worker(self, audio_start_time: float, video_start_time: float, video_duration: float):
-        result, clip_id, filename, output_file = encode_video(
-            audio_start_time, video_start_time, video_duration
-        )
-        if result == 0:
-            print("Converted!")
-            self._event_bus.emit(EventType.ENCODE_OK)
-            threading.Thread(
-                target=generate_snapshots,
-                args=(clip_id, filename, output_file),
-                daemon=True,
-            ).start()
-        else:
-            print("Error converting .h264 file and joining audio")
+        try:
+            filename = encode_video(audio_start_time, video_start_time, video_duration)
+        except Exception:
+            # Always report back: the state machine waits for one of the two events.
+            logger.exception("Saving the clip failed")
             self._event_bus.emit(EventType.ENCODE_FAIL)
+            return
+
+        print("Converted!")
+        self._event_bus.emit(EventType.ENCODE_OK)
+        generate_snapshots(filename)

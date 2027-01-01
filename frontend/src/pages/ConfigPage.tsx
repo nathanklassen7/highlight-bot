@@ -74,7 +74,7 @@ export function ConfigPage() {
               <div className="bg-white rounded-lg shadow-sm p-3 space-y-2">
                 {config.fields.map((field) => (
                   <ConfigField
-                    key={field.key}
+                    key={`${field.key}:${field.value}`}
                     field={field}
                     disabled={!isIdle}
                     onSaved={loadConfig}

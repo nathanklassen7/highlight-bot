@@ -1,17 +1,20 @@
 import json
-import mimetypes
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from threading import Thread
 
 from flask import Flask, send_file, send_from_directory, jsonify, request
 from flask_socketio import SocketIO
+from werkzeug.exceptions import InternalServerError
 
-from clip_db import get_all_clips, get_clip_by_filename, get_sessions_from_db
+from clip_db import get_all_clips, get_clip_by_filename, get_sessions_from_db, update_clip_duration
 from event_bus import EventType, State
+from ffmpeg_utils import get_duration, run_ffmpeg
 from file_management.delete_clips import delete_clip
 from network_utils import get_wifi_status, connect_wifi, enable_hotspot, forget_network
+from snapshots import generate_snapshots
 
 # camera_config and video_utils need picamera2, so the routes that use them
 # import them on demand. That keeps `python3 src/web_server.py` usable for
@@ -37,16 +40,19 @@ def get_sessions_with_metadata():
         session_clips = []
         for clip in session:
             file_path = CLIPS_DIR / clip["filename"]
-            if file_path.exists():
-                session_clips.append({
-                    'filename': clip["filename"],
-                    'path': str(file_path),
-                    'size': file_path.stat().st_size,
-                    'created_at': clip["created_at"].isoformat(),
-                    'resolution_preset': clip.get("resolution_preset"),
-                    'duration': clip.get("duration"),
-                    'snapshots': clip.get("snapshots", []),
-                })
+            try:
+                size = file_path.stat().st_size
+            except FileNotFoundError:
+                continue
+            session_clips.append({
+                'filename': clip["filename"],
+                'path': str(file_path),
+                'size': size,
+                'created_at': clip["created_at"].isoformat(),
+                'resolution_preset': clip.get("resolution_preset"),
+                'duration': clip.get("duration"),
+                'snapshots': clip.get("snapshots", []),
+            })
         if session_clips:
             sessions_with_metadata.append(session_clips)
 
@@ -55,19 +61,28 @@ def get_sessions_with_metadata():
 def monitor_clips():
     """Monitor the DB for clip changes and emit updates.
 
-    The fingerprint includes snapshot counts so background thumbnail writes
-    also trigger an update without requiring a new clip row.
+    The fingerprint includes snapshot counts and durations so background
+    thumbnail writes and trims also trigger an update.
     """
     last_fingerprint: frozenset = frozenset()
     while True:
-        current_fingerprint = frozenset(
-            (c["id"], len(c["snapshots"])) for c in get_all_clips()
-        )
-        if current_fingerprint != last_fingerprint:
-            sessions = get_sessions_with_metadata()
-            socketio.emit('clips_update', json.dumps(sessions))
-            last_fingerprint = current_fingerprint
+        try:
+            current_fingerprint = frozenset(
+                (c["id"], len(c["snapshots"]), c["duration"]) for c in get_all_clips()
+            )
+            if current_fingerprint != last_fingerprint:
+                sessions = get_sessions_with_metadata()
+                socketio.emit('clips_update', json.dumps(sessions))
+                last_fingerprint = current_fingerprint
+        except Exception as e:
+            print(f"Error checking for clip changes: {e}")
         time.sleep(1)
+
+
+@app.errorhandler(InternalServerError)
+def handle_unexpected_error(e):
+    """The frontend always parses JSON, so don't answer with Flask's HTML page."""
+    return jsonify({'error': str(e.original_exception or e)}), 500
 
 
 def _camera_is_idle():
@@ -101,22 +116,16 @@ def bot_action():
     return jsonify({'status': 'ok'})
 
 
-@app.route('/clips/file/<path:filename>')
+# Clip names never contain a slash. <filename> refuses one, where
+# <path:filename> would let "../.env" out of the clips folder.
+@app.route('/clips/file/<filename>')
 def serve_clip(filename):
-    return send_file(
-        CLIPS_DIR / filename,
-        mimetype=mimetypes.guess_type(filename)[0] or 'video/mp4',
-        conditional=True,
-    )
+    return send_from_directory(CLIPS_DIR, filename)
 
 
-@app.route('/clips/snapshot/<path:filename>')
+@app.route('/clips/snapshot/<filename>')
 def serve_snapshot_image(filename):
-    return send_file(
-        SNAPSHOTS_DIR / filename,
-        mimetype='image/jpeg',
-        conditional=True,
-    )
+    return send_from_directory(SNAPSHOTS_DIR, filename)
 
 
 @app.route('/api/clips')
@@ -124,7 +133,7 @@ def api_clips():
     return jsonify(get_sessions_with_metadata())
 
 
-@app.route('/api/clips/<path:filename>', methods=['DELETE'])
+@app.route('/api/clips/<filename>', methods=['DELETE'])
 def api_delete_clip(filename):
     file_path = CLIPS_DIR / filename
     if not file_path.exists() and not get_clip_by_filename(filename):
@@ -136,46 +145,31 @@ def api_delete_clip(filename):
         return jsonify({'error': str(e)}), 500
 
 
-@app.route('/trim/<path:filename>', methods=['POST'])
+@app.route('/trim/<filename>', methods=['POST'])
 def trim_video(filename):
-    """Trim a video file and return the trimmed version."""
-    try:
-        data = request.json
-        start_time = data.get('start_time')
-        end_time = data.get('end_time')
-        
-        if start_time is None or end_time is None or start_time >= end_time:
-            return jsonify({'error': 'invalid start or end time'}), 400
+    """Trim a clip in place."""
+    if not get_clip_by_filename(filename):
+        return jsonify({'error': 'File not found'}), 404
+    data = request.json
+    start_time = data.get('start_time')
+    end_time = data.get('end_time')
+    if start_time is None or end_time is None or start_time >= end_time:
+        return jsonify({'error': 'invalid start or end time'}), 400
 
-        # Generate unique filename for trimmed video
-        trimmed_filename = f"temp_{filename}"
-        input_path = CLIPS_DIR / filename
-        output_path = CLIPS_DIR / trimmed_filename
+    input_path = CLIPS_DIR / filename
+    output_path = CLIPS_DIR / f"temp_{uuid.uuid4().hex}.mp4"
+    run_ffmpeg([
+        '-i', str(input_path),
+        '-ss', str(start_time),
+        '-t', str(end_time - start_time),
+        '-c', 'copy',  # Copy streams without re-encoding
+        str(output_path),
+    ])
+    output_path.replace(input_path)
 
-        # Use ffmpeg to trim the video
-        duration = end_time - start_time
-        command = [
-            'ffmpeg', '-y',
-            '-i', str(input_path),
-            '-ss', str(start_time),
-            '-t', str(duration),
-            '-c', 'copy',  # Copy streams without re-encoding
-            str(output_path)
-        ]
-        
-        subprocess.run(command, check=True, capture_output=True)
-
-        # Delete original file and rename trimmed file to original name
-        input_path.unlink()  # Delete the original file
-        output_path.rename(input_path)  # Rename trimmed file to original name
-        
-        return jsonify({
-            'download_url': f'/clips/file/{filename}'
-        })
-        
-    except Exception as e:
-        print(f"Error trimming video: {e}")
-        return jsonify({'error': str(e)}), 500
+    update_clip_duration(filename, get_duration(str(input_path)))
+    Thread(target=generate_snapshots, args=(filename,), daemon=True).start()
+    return jsonify({'download_url': f'/clips/file/{filename}'})
 
 
 @app.route('/api/snapshot', methods=['POST'])
@@ -220,6 +214,7 @@ def api_config_get():
 @app.route('/api/config/preset', methods=['POST'])
 def api_config_preset():
     from camera_config import apply_preset
+    from video_utils import CameraBusyError
     if not _camera_is_idle():
         return jsonify({'error': 'Stop recording before changing preset.'}), 400
 
@@ -228,13 +223,14 @@ def api_config_preset():
     try:
         apply_preset(name)
         return jsonify({'status': 'ok'})
-    except ValueError as e:
+    except (ValueError, CameraBusyError) as e:
         return jsonify({'error': str(e)}), 400
 
 
 @app.route('/api/config', methods=['POST'])
 def api_config_update():
     from camera_config import update_field, EDITABLE_FIELDS
+    from video_utils import CameraBusyError
     if not _camera_is_idle():
         return jsonify({'error': 'Stop recording before editing config.'}), 400
 
@@ -248,7 +244,7 @@ def api_config_update():
     try:
         update_field(key, str(value))
         return jsonify({'status': 'ok'})
-    except (ValueError, TypeError) as e:
+    except (ValueError, CameraBusyError) as e:
         return jsonify({'error': str(e)}), 400
 
 
@@ -257,14 +253,14 @@ def api_config_timeout():
     data = request.json
     try:
         hours = float(data.get('value', ''))
-        if hours <= 0:
-            return jsonify({'error': 'Timeout must be positive.'}), 400
-        if _state_machine:
-            _state_machine.inactivity_timeout = hours * 3600
-            _state_machine.save_timeout()
-        return jsonify({'status': 'ok'})
     except (ValueError, TypeError):
         return jsonify({'error': 'Invalid value.'}), 400
+    try:
+        if _state_machine:
+            _state_machine.set_inactivity_timeout(hours)
+        return jsonify({'status': 'ok'})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
 
 @app.route('/api/config/reset', methods=['POST'])

@@ -7,15 +7,21 @@ export function useClipsSocket() {
   const [sessions, setSessions] = useState<Session[]>([]);
 
   useEffect(() => {
-    getSessions().then(setSessions);
+    function refresh() {
+      getSessions().then(setSessions);
+    }
 
     function onUpdate(data: string) {
       setSessions(JSON.parse(data));
     }
 
+    refresh();
     socket.on("clips_update", onUpdate);
+    // Updates sent while disconnected (phone asleep, bot restarted) are lost.
+    socket.on("connect", refresh);
     return () => {
       socket.off("clips_update", onUpdate);
+      socket.off("connect", refresh);
     };
   }, []);
 

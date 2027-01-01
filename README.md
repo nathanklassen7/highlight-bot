@@ -170,9 +170,27 @@ To wake it up, just press the clip button. It should start flashing red again.
 | `/hl config <key> <value>`  | Update a config value (while idle)   |
 | `/hl timeout`               | Show inactivity timeout              |
 | `/hl timeout <hours>`       | Set inactivity timeout               |
+| `/hl ids`                   | List saved clips with their ids      |
+| `/hl edit <id> <start>-<end> ...` | Trim and join clips (times in seconds) |
+| `/hl edit <id> <start>-<replayStart>-<replayEnd>-<end> ...` | Same, then replay a part in slow motion |
 | `/hl reboot`                | Reboot the Raspberry Pi              |
 
 You can also @mention the bot with `start`, `stop`, `clip`, or `status`.
+
+## Development
+
+The tests need `ffmpeg` but no Raspberry Pi:
+
+```bash
+pip install -r requirements-dev.txt
+python3 -m pytest
+```
+
+The Pi serves the committed `frontend/dist`. Enable the pre-commit hook so it is rebuilt when the frontend changes:
+
+```bash
+git config core.hooksPath .githooks
+```
 
 ## Optimizing Pi Memory Headroom
 

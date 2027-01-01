@@ -6,7 +6,7 @@ import threading
 from consts import CLIP_DIRECTORY
 from ffmpeg_utils import remove_temp_file
 from file_management.file_read_lock import file_read_lock
-from file_management.get_sessions import get_session_at_index
+from file_management.get_sessions import get_session
 from interactions.BlockInteraction import BlockInteraction
 from preview_utils import make_clip_preview
 from server_utils import post_file_to_channel_or_thread
@@ -42,8 +42,7 @@ def preview_clip(interaction: BlockInteraction):
 
 
 def preview_session(interaction: BlockInteraction):
-    session_index = int(interaction.button_value)
-    filenames = get_session_at_index(session_index)
+    filenames = get_session(interaction.button_value)
 
     interaction.start_thread("Preview")
 

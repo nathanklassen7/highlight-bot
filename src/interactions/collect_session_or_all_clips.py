@@ -2,7 +2,7 @@ import threading
 import time
 import interactions.BlockInteraction as BlockInteraction
 from file_management.get_sorted_videos import get_sorted_videos
-from file_management.get_sessions import get_session_at_index
+from file_management.get_sessions import get_session
 from file_management.get_blocks_from_files import convert_to_collected, get_blocks_from_files
 from upload_with_slack import upload_videos_sequentially
 from typing import Optional
@@ -17,9 +17,8 @@ def collect_session_or_all(interaction: BlockInteraction, collect_all: Optional[
         in_progress_blocks = get_blocks_from_files(currently_collecting="all")
         files_to_send = get_sorted_videos()
     else:
-        session_index = int(interaction.button_value)
-        in_progress_blocks = get_blocks_from_files(currently_collecting=session_index)
-        files_to_send = get_session_at_index(session_index)
+        files_to_send = get_session(interaction.button_value)
+        in_progress_blocks = get_blocks_from_files(currently_collecting=interaction.button_value)
 
     interaction.update_blocks(in_progress_blocks, "Collecting...")
 
