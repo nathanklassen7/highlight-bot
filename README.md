@@ -43,27 +43,16 @@ source env/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4. Configure Slack App
+### 4. Change settings (optional)
 
-The bot uses **Slack Socket Mode**, which connects outbound over WebSocket — no public URL, ngrok, or port forwarding required.
-
-In your [Slack App settings](https://api.slack.com/apps):
-
-1. Go to **Socket Mode** and enable it.
-2. Go to **Basic Information → App-Level Tokens**, create a token with the `connections:write` scope. Copy the `xapp-...` token.
-3. Ensure your bot has the necessary **Bot Token Scopes** (under OAuth & Permissions): `app_mentions:read`, `chat:write`, `commands`, `files:write`.
-4. Ensure **Event Subscriptions** are enabled and `app_mention` is subscribed.
-5. Ensure your `/hl` **Slash Command** is registered.
-
-### 5. Configure environment
-
-Create a `.env` file in the project root:
+The defaults work without any settings. To change one, create a `.env` file in the project root:
 
 ```bash
-SLACK_BOT_TOKEN="xoxb-your-bot-token"
-SLACK_APP_TOKEN="xapp-your-app-level-token"
-# DISABLE_SLACK=1  # Set to 1 to disable the Slack server
+# BT_SHUTTER_DEVICE_NAME="AB Shutter3"  # Part of the Bluetooth shutter's name
+# SOUND_CARD_INDEX=3                    # Sound card that JACK records from
 ```
+
+### 5. Set up audio
 
 Pin the USB audio device to a stable card index at 3 so it doesn't shift between boots:
 
@@ -150,32 +139,12 @@ The bot will start automatically on boot.
 
 ## Guide
 
+Use the web page at `http://<pi-address>:8080` to start and stop recording, save a clip, change the camera settings, and watch, trim, download or delete clips. Clips stay on the Pi until you delete them.
+
 On the actual bot, the flashing red light indicates that it's recording. The green light should always be on — if it's not, there's an issue with the script.
 When the light is flashing, the bot is always recording and pushing the red button will save the PAST 20 seconds of footage.
 When you're done, hold the clip button down until the red light flashes fast a bunch of times. It should then be off (green light on but no flashing red light).
 To wake it up, just press the clip button. It should start flashing red again.
-
-## Slack commands
-
-| Command                     | Description                          |
-| --------------------------- | ------------------------------------ |
-| `/hl`                       | List saved clips (ephemeral)         |
-| `/hl public`                | List saved clips (posted to channel) |
-| `/hl start` or `/hl record` | Start recording                      |
-| `/hl stop`                  | Stop recording                       |
-| `/hl clip`                  | Save the last 20s as a clip          |
-| `/hl pic`                   | Capture a frame and post to channel  |
-| `/hl status`                | Show current state                   |
-| `/hl config`                | Show camera config                   |
-| `/hl config <key> <value>`  | Update a config value (while idle)   |
-| `/hl timeout`               | Show inactivity timeout              |
-| `/hl timeout <hours>`       | Set inactivity timeout               |
-| `/hl ids`                   | List saved clips with their ids      |
-| `/hl edit <id> <start>-<end> ...` | Trim and join clips (times in seconds) |
-| `/hl edit <id> <start>-<replayStart>-<replayEnd>-<end> ...` | Same, then replay a part in slow motion |
-| `/hl reboot`                | Reboot the Raspberry Pi              |
-
-You can also @mention the bot with `start`, `stop`, `clip`, or `status`.
 
 ## Development
 
