@@ -1,6 +1,6 @@
 import os
 
-from clip_db import delete_clip_record, get_all_clips, get_clip_by_filename
+from clip_db import delete_clip_record, get_clip_by_filename
 from consts import CLIP_DIRECTORY, SNAPSHOT_DIRECTORY
 
 
@@ -12,9 +12,3 @@ def delete_clip(clip_name: str):
         if os.path.exists(path):
             os.remove(path)
     delete_clip_record(clip_name)
-
-
-def delete_all_clips():
-    # One by one, so a clip saved in the meantime keeps its record.
-    for clip in get_all_clips():
-        delete_clip(clip["filename"])

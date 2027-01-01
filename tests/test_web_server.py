@@ -21,7 +21,7 @@ def test_serves_and_deletes_clips(client, make_clip):
 @pytest.mark.parametrize("path", ["../.env", "..%2F.env", "snapshots/../../.env"])
 def test_does_not_reach_outside_the_clips_folder(client, app_dir, path):
     env = app_dir / ".env"
-    env.write_text("SLACK_BOT_TOKEN=secret")
+    env.write_text("TOKEN=secret")
     for route in ("/clips/file/", "/clips/snapshot/"):
         assert b"secret" not in client.get(route + path).data
     client.delete(f"/api/clips/{path}")
