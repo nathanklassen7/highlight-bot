@@ -10,6 +10,7 @@ from ffmpeg_utils import remove_leftover_temp_files
 from bluetooth_shutter_controller import BluetoothShutterController
 from button_controller import ButtonController
 from led_controller import LedController
+from network_utils import start_watchdog
 from recording_manager import RecordingManager
 from state_machine import StateMachine
 from web_server import init_web_server
@@ -35,6 +36,7 @@ def main():
     button = ButtonController(event_bus, lambda: sm.state)
 
     threading.Thread(target=init_web_server, args=(event_bus, sm), daemon=True).start()
+    start_watchdog()
 
     button.start()
     bt_shutter.start()

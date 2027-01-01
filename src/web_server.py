@@ -14,7 +14,7 @@ from clip_zip import close_clips, open_clips, stream_zip, zip_size
 from event_bus import EventType, State
 from ffmpeg_utils import get_duration, remove_temp_file, run_ffmpeg
 from file_management.delete_clips import clip_files_lock, delete_clip, delete_clips
-from network_utils import get_wifi_status, connect_wifi, enable_hotspot, forget_network
+from network_utils import WifiBusy, wifi
 from snapshots import generate_snapshots
 
 # camera_config and video_utils need picamera2, so the routes that use them
@@ -325,47 +325,49 @@ def api_temperature():
         return jsonify({'error': str(e)}), 500
 
 
+@app.errorhandler(WifiBusy)
+def wifi_busy(error):
+    return jsonify({'error': str(error)}), 409
+
+
 @app.route('/api/wifi/status')
 def wifi_status():
-    try:
-        return jsonify(get_wifi_status())
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return jsonify(wifi.status())
+
+
+@app.route('/api/wifi/networks')
+def wifi_networks():
+    return jsonify(wifi.networks())
 
 
 @app.route('/api/wifi/connect', methods=['POST'])
 def wifi_connect():
     data = request.json
-    ssid = data.get('ssid', '').strip()
-    password = data.get('password', '').strip()
+    try:
+        join_id = wifi.join(
+            data.get('ssid', ''), data.get('password', ''), bool(data.get('hidden')))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'id': join_id})
 
-    if not ssid:
-        return jsonify({'error': 'SSID is required'}), 400
 
-    Thread(target=connect_wifi, args=(ssid, password), daemon=True).start()
-    return jsonify({'status': 'connecting'})
+@app.route('/api/wifi/scan', methods=['POST'])
+def wifi_scan():
+    wifi.request_scan()
+    return jsonify({'status': 'ok'})
 
 
 @app.route('/api/wifi/hotspot', methods=['POST'])
 def wifi_hotspot():
-    try:
-        enable_hotspot()
-        return jsonify({'status': 'ok'})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    wifi.request_hotspot()
+    return jsonify({'status': 'ok'})
 
 
 @app.route('/api/wifi/forget', methods=['POST'])
 def wifi_forget():
-    data = request.json
-    ssid = data.get('ssid', '').strip()
-    if not ssid or ssid == 'Hotspot':
-        return jsonify({'error': 'Invalid network'}), 400
-    try:
-        forget_network(ssid)
-        return jsonify({'status': 'ok'})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    wifi.forget(request.json.get('ssid', ''))
+    return jsonify({'status': 'ok'})
+
 
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')

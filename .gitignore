@@ -2,6 +2,9 @@
 __pycache__/
 *.py[cod]
 
+# WiFi networks found by the last scan
+wifi_networks.json
+
 env/
 .env
 
