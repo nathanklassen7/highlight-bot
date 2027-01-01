@@ -76,6 +76,12 @@ def get_all_clips() -> list[dict]:
     return [_row_to_dict(r) for r in rows]
 
 
+def get_clips(ids: list[str]) -> list[dict]:
+    """The clips with these ids, oldest first. Ids that no longer exist are left out."""
+    wanted = set(ids)
+    return [clip for clip in get_all_clips() if clip["id"] in wanted]
+
+
 def delete_clip_record(filename: str):
     conn = _get_conn()
     conn.execute("DELETE FROM clips WHERE filename = ?", (filename,))

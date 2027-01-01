@@ -5,14 +5,15 @@ import uuid
 from pathlib import Path
 from threading import Thread
 
-from flask import Flask, send_file, send_from_directory, jsonify, request
+from flask import Flask, Response, send_file, send_from_directory, jsonify, request
 from flask_socketio import SocketIO
 from werkzeug.exceptions import InternalServerError
 
-from clip_db import get_all_clips, get_clip_by_filename, get_sessions_from_db, update_clip_duration
+from clip_db import get_all_clips, get_clip_by_filename, get_clips, get_sessions_from_db, update_clip_duration
+from clip_zip import close_clips, open_clips, stream_zip, zip_size
 from event_bus import EventType, State
-from ffmpeg_utils import get_duration, run_ffmpeg
-from file_management.delete_clips import delete_clip
+from ffmpeg_utils import get_duration, remove_temp_file, run_ffmpeg
+from file_management.delete_clips import clip_files_lock, delete_clip, delete_clips
 from network_utils import get_wifi_status, connect_wifi, enable_hotspot, forget_network
 from snapshots import generate_snapshots
 
@@ -27,6 +28,10 @@ app = Flask(__name__, static_folder=None)
 socketio = SocketIO(app, cors_allowed_origins="*")
 CLIPS_DIR = BASE_PATH / "clips"
 SNAPSHOTS_DIR = CLIPS_DIR / "snapshots"
+
+# A paused or vanished download keeps its clips open, so their space on the SD
+# card isn't freed when they are deleted. Give up after this long.
+ZIP_STALL_TIMEOUT_S = 120
 
 _event_bus = None
 _state_machine = None
@@ -45,6 +50,7 @@ def get_sessions_with_metadata():
             except FileNotFoundError:
                 continue
             session_clips.append({
+                'id': clip["id"],
                 'filename': clip["filename"],
                 'path': str(file_path),
                 'size': size,
@@ -145,6 +151,35 @@ def api_delete_clip(filename):
         return jsonify({'error': str(e)}), 500
 
 
+# These two take clip ids and never a path. The file names come from the database.
+@app.route('/api/clips/delete', methods=['POST'])
+def api_delete_clips():
+    data = request.get_json(silent=True)
+    ids = data.get('ids') if isinstance(data, dict) else None
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        return jsonify({'error': 'ids must be a list of clip ids'}), 400
+    return jsonify(delete_clips(ids))
+
+
+@app.route('/api/clips/zip')
+def api_zip_clips():
+    files = open_clips(get_clips(request.args.get('ids', '').split(',')), CLIPS_DIR)
+    if not files:
+        return jsonify({'error': 'These clips no longer exist'}), 404
+
+    connection = request.environ.get('werkzeug.socket')
+    if connection:
+        connection.settimeout(ZIP_STALL_TIMEOUT_S)
+
+    started = files[0][0].filename.removesuffix('.mp4')
+    count = f"{len(files)}-clip{'s' if len(files) != 1 else ''}"
+    response = Response(stream_zip(files), mimetype='application/zip')
+    response.call_on_close(lambda: close_clips(files))
+    response.content_length = zip_size(files)
+    response.headers.set('Content-Disposition', 'attachment', filename=f'highlights_{started}_{count}.zip')
+    return response
+
+
 @app.route('/trim/<filename>', methods=['POST'])
 def trim_video(filename):
     """Trim a clip in place."""
@@ -165,7 +200,11 @@ def trim_video(filename):
         '-c', 'copy',  # Copy streams without re-encoding
         str(output_path),
     ])
-    output_path.replace(input_path)
+    with clip_files_lock:
+        if not get_clip_by_filename(filename):
+            remove_temp_file(str(output_path))
+            return jsonify({'error': 'This clip was deleted while it was being trimmed'}), 404
+        output_path.replace(input_path)
 
     update_clip_duration(filename, get_duration(str(input_path)))
     Thread(target=generate_snapshots, args=(filename,), daemon=True).start()
