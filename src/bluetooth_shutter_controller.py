@@ -16,10 +16,8 @@ logger = logging.getLogger(__name__)
 SHORT_PRESS_KEY = ecodes.KEY_VOLUMEUP
 LONG_PRESS_KEY = ecodes.KEY_ENTER
 
-# evdev key event values
+# evdev key event value for the initial press (0 is release, 2 is auto-repeat)
 KEY_DOWN = 1
-KEY_HOLD = 2
-KEY_UP = 0
 
 # How long to wait between attempts to (re)discover the input device.
 # The remote may not be connected yet at startup, and bluetooth peers
@@ -33,6 +31,14 @@ DISCOVERY_RETRY_S = 2.0
 # and would otherwise be picked up when the shutter isn't connected
 # yet. Override via BT_SHUTTER_DEVICE_NAME in .env.
 DEVICE_NAME = os.environ.get("BT_SHUTTER_DEVICE_NAME", "AB Shutter3")
+
+
+def _release(device: evdev.InputDevice):
+    for action in (device.ungrab, device.close):
+        try:
+            action()
+        except Exception:
+            pass
 
 
 class BluetoothShutterController:
@@ -58,14 +64,7 @@ class BluetoothShutterController:
         # Closing the device unblocks the read_loop with an OSError.
         device = self._device
         if device is not None:
-            try:
-                device.ungrab()
-            except Exception:
-                pass
-            try:
-                device.close()
-            except Exception:
-                pass
+            _release(device)
         if self._thread is not None:
             self._thread.join(timeout=1.0)
             self._thread = None
@@ -99,14 +98,7 @@ class BluetoothShutterController:
             except Exception:
                 logger.exception("Bluetooth shutter listener crashed")
             finally:
-                try:
-                    device.ungrab()
-                except Exception:
-                    pass
-                try:
-                    device.close()
-                except Exception:
-                    pass
+                _release(device)
                 self._device = None
 
     def _find_device(self) -> evdev.InputDevice | None:

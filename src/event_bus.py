@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum, auto
 from queue import Queue, Empty
 
@@ -24,15 +24,14 @@ class State(Enum):
 @dataclass
 class Event:
     type: EventType
-    data: dict = field(default_factory=dict)
 
 
 class EventBus:
     def __init__(self):
         self._queue: Queue[Event] = Queue()
 
-    def emit(self, event_type: EventType, data: dict | None = None):
-        self._queue.put(Event(event_type, data or {}))
+    def emit(self, event_type: EventType):
+        self._queue.put(Event(event_type))
 
     def wait(self, timeout: float = 0.1) -> Event | None:
         try:

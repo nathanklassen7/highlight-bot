@@ -15,7 +15,6 @@ def _get_conn() -> sqlite3.Connection:
         _local.conn = sqlite3.connect(str(DB_PATH))
         _local.conn.row_factory = sqlite3.Row
         _local.conn.execute("PRAGMA journal_mode=WAL")
-        _local.conn.execute("PRAGMA foreign_keys=ON")
     return _local.conn
 
 
@@ -61,11 +60,6 @@ def insert_clip(
         ),
     )
     conn.commit()
-
-
-def get_clip(clip_id: str) -> Optional[dict]:
-    row = _get_conn().execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
-    return _row_to_dict(row) if row else None
 
 
 class ClipPrefixError(ValueError):

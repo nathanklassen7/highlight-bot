@@ -1,20 +1,18 @@
 from pathlib import Path
 from typing import Optional, Union
 
-from file_management.blocks.action_row import action_row
-from file_management.blocks.buttons import (
+from file_management.blocks import (
+    action_row,
+    actions_row,
+    collected_button,
     delete_clip_button,
     get_collect_session_button,
     get_preview_session_button,
+    loading_button,
     preview_clip_button,
 )
-from file_management.blocks.placeholder_buttons import collected_button, loading_button
 from file_management.get_sessions import get_sessions
 from get_clip_age import get_clip_age
-
-
-def _actions_row(elements: list[dict]) -> dict:
-    return {"type": "actions", "elements": elements}
 
 
 def get_blocks_from_files(
@@ -44,9 +42,9 @@ def get_blocks_from_files(
             },
         })
         if is_collecting:
-            blocks.append(_actions_row([loading_button]))
+            blocks.append(actions_row([loading_button]))
         else:
-            blocks.append(_actions_row([
+            blocks.append(actions_row([
                 get_collect_session_button(session_index),
                 get_preview_session_button(session_index),
             ]))
@@ -66,9 +64,9 @@ def get_blocks_from_files(
                 },
             })
             if is_collecting:
-                blocks.append(_actions_row([loading_button]))
+                blocks.append(actions_row([loading_button]))
             else:
-                blocks.append(_actions_row([
+                blocks.append(actions_row([
                     preview_clip_button(file_name),
                     delete_clip_button(file_name),
                 ]))
@@ -76,7 +74,7 @@ def get_blocks_from_files(
     if currently_collecting is None:
         blocks.append(action_row)
     else:
-        blocks.append(_actions_row([loading_button]))
+        blocks.append(actions_row([loading_button]))
 
     return blocks
 
@@ -91,7 +89,7 @@ def convert_to_collected(blocks: list[dict]):
                 if i == last_index:
                     new_blocks.append(action_row)
                 else:
-                    new_blocks.append(_actions_row([collected_button]))
+                    new_blocks.append(actions_row([collected_button]))
                 continue
         new_blocks.append(block)
     return new_blocks

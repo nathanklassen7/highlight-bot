@@ -1,15 +1,11 @@
 import threading
 from event_bus import EventBus, EventType
-from audio_utils import (
-    capture_audio_data, start_recording_audio,
-    stop_recording_audio, timestamp_file,
-)
+from audio_utils import capture_audio_data, start_recording_audio, stop_recording_audio
 from video_utils import (
     capture_video_data, start_camera, stop_camera,
     start_recording_video, stop_recording_video,
 )
 from encoding_utils import encode_video, generate_snapshots
-import os
 
 
 class RecordingManager:
@@ -17,11 +13,8 @@ class RecordingManager:
         self._event_bus = event_bus
 
     def start(self):
-        if os.path.exists(timestamp_file):
-            os.remove(timestamp_file)
         start_camera()
-        start_recording_video()
-        start_recording_audio()
+        self.restart_buffers()
 
     def stop(self):
         stop_recording_video()
@@ -37,8 +30,7 @@ class RecordingManager:
         """Stop and restart the circular buffers to prevent long-running encoder issues."""
         stop_recording_video()
         stop_recording_audio()
-        start_recording_video()
-        start_recording_audio()
+        self.restart_buffers()
 
     def capture_and_encode(self):
         """Capture current buffers and encode in a background thread.

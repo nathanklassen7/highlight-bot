@@ -1,10 +1,9 @@
-import json
 import uuid
-from subprocess import DEVNULL, call
+from subprocess import DEVNULL, CalledProcessError, call, check_output
 
 from camera_config import get_current_preset, read_config
 from clip_db import insert_clip, update_clip_snapshots
-from consts import SNAPSHOT_DIRECTORY
+from consts import CLIP_DIRECTORY, SNAPSHOT_DIRECTORY
 from video_utils import VIDEO_BUFFER_FILE
 from audio_utils import AUDIO_BUFFER_FILE
 
@@ -14,7 +13,6 @@ SNAPSHOT_INTERVAL = 2
 
 
 def _get_duration(video_path):
-    from subprocess import check_output, CalledProcessError
     try:
         out = check_output([
             'ffprobe', '-v', 'quiet',
@@ -75,54 +73,34 @@ def encode_video(audio_start_time, video_start_time, video_duration):
     Returns (result, clip_id, filename, output_file). Snapshot generation is
     expected to be kicked off by the caller in a background thread.
     """
-    with open("camera_config.json") as f:
-        cfg = json.load(f)
-    fps = cfg["fps"]
-    audio_gain = cfg.get("audio_gain", 1.0)
-
+    cfg = read_config()
     clip_id = uuid.uuid4().hex
     filename = f"{clip_id}.mp4"
-    output_file = f"clips/{filename}"
+    output_file = f"{CLIP_DIRECTORY}{filename}"
 
+    cmd = ['ffmpeg', '-y', '-r', str(cfg["fps"]), '-i', VIDEO_BUFFER_FILE]
     if audio_start_time:
         offset = int((audio_start_time - video_start_time) * 1000)
         audio_filters = [f'adelay={offset}']
+        audio_gain = cfg.get("audio_gain", 1.0)
         if audio_gain != 1.0:
             audio_filters.append(f'volume={audio_gain}')
-        cmd = [
-            'ffmpeg',
-            '-y',
-            '-r', str(fps),
-            '-i', VIDEO_BUFFER_FILE,
+        cmd += [
             '-i', AUDIO_BUFFER_FILE,
-            '-c:v', 'copy',
             '-af', ','.join(audio_filters),
             '-c:a', 'aac', '-ac', '1',
         ]
         if video_duration:
             cmd += ['-t', str(video_duration)]
-        cmd.append(output_file)
-        result = call(cmd, stdout=DEVNULL, stderr=DEVNULL)
-    else:
-        result = call([
-            'ffmpeg',
-            '-y',
-            '-r', str(fps),
-            '-i', VIDEO_BUFFER_FILE,
-            '-c:v', 'copy',
-            '-an',
-            output_file,
-        ], stdout=DEVNULL, stderr=DEVNULL)
+    cmd += ['-c:v', 'copy', output_file]
+    result = call(cmd, stdout=DEVNULL, stderr=DEVNULL)
 
     if result == 0:
-        cfg = read_config()
-        preset = get_current_preset(cfg)
         insert_clip(
             clip_id=clip_id,
             filename=filename,
-            resolution_preset=preset,
+            resolution_preset=get_current_preset(cfg),
             duration=video_duration,
-            snapshots=[],
         )
 
     return result, clip_id, filename, output_file

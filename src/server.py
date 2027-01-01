@@ -10,6 +10,7 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 from clip_db import ClipPrefixError, resolve_clip_prefix
 from consts import CLIP_DIRECTORY
 from edit_utils import EditSegment, SLOWMO_SPEED, stitch_segments
+from ffmpeg_utils import remove_temp_file
 from interactions.BlockInteraction import BlockInteraction
 from file_management.delete_clips import delete_all_clips, delete_clip
 from file_management.file_read_lock import file_read_lock
@@ -21,7 +22,7 @@ from server_utils import (post_ephemeral_blocks,
                          post_file_to_channel_or_thread)
 from video_utils import capture_frame
 from camera_config import build_config_blocks, update_field, reset_config, EDITABLE_FIELDS, PRESETS, apply_preset
-from event_bus import State
+from event_bus import EventType, State
 
 logger = logging.getLogger(__name__)
 
@@ -121,14 +122,10 @@ def _run_edit_and_upload(channel_id: str, user_id: str, segments: list[EditSegme
             user_id,
         )
     finally:
-        if output_path and os.path.isfile(output_path):
-            try:
-                os.unlink(output_path)
-            except OSError as e:
-                logger.error("Failed to delete temp edit file %s: %s", output_path, e)
+        remove_temp_file(output_path)
 
 
-def init_server(event_bus=None, state_machine=None):
+def init_server(event_bus, state_machine):
     global _event_bus, _state_machine
     _event_bus = event_bus
     _state_machine = state_machine
@@ -137,26 +134,24 @@ def init_server(event_bus=None, state_machine=None):
 
 
 @app.event("app_mention")
-def handle_mention(event, say):
+def handle_mention(event):
     channel = event.get("channel")
     ts = event.get("ts")
     text = event.get("text", "").lower()
 
-    from event_bus import EventType
-
-    if "start" in text and _event_bus:
+    if "start" in text:
         _event_bus.emit(EventType.SLACK_START)
         message = "Starting recording!"
-    elif "stop" in text and _event_bus:
+    elif "stop" in text:
         _event_bus.emit(EventType.SLACK_STOP)
         message = "Stopping recording!"
-    elif "clip" in text and _event_bus:
-        if _state_machine and _state_machine.state == State.RECORDING:
+    elif "clip" in text:
+        if _state_machine.state == State.RECORDING:
             _event_bus.emit(EventType.SLACK_CLIP)
             message = "Saving clip!"
         else:
             message = "I'm sleeping! use /hl record to start recording."
-    elif "status" in text and _state_machine:
+    elif "status" in text:
         message = f"Status: {_state_machine.state.name}"
     else:
         message = f"Hey <@{event.get('user')}>!"
@@ -170,24 +165,22 @@ def handle_mention(event, say):
 
 @app.command("/hl")
 def handle_command(ack, command):
-    from event_bus import EventType
-
     command_text = command.get('text', '').strip().lower()
     channel_id = command['channel_id']
     user_id = command['user_id']
 
-    if command_text in ('record', 'start') and _event_bus:
+    if command_text in ('record', 'start'):
         _event_bus.emit(EventType.SLACK_START)
         ack('Starting recording.')
         return
 
-    if command_text == 'stop' and _event_bus:
+    if command_text == 'stop':
         _event_bus.emit(EventType.SLACK_STOP)
         ack('Stopping recording.')
         return
 
-    if command_text == 'clip' and _event_bus:
-        if _state_machine and _state_machine.state == State.RECORDING:
+    if command_text == 'clip':
+        if _state_machine.state == State.RECORDING:
             _event_bus.emit(EventType.SLACK_CLIP)
             ack('Saving clip.')
         else:
@@ -210,7 +203,7 @@ def handle_command(ack, command):
         return
 
     if command_text.startswith('config '):
-        if _state_machine and _state_machine.state != State.IDLE:
+        if _state_machine.state != State.IDLE:
             ack('Stop recording before editing config.')
             return
         parts = command_text.split(maxsplit=2)
@@ -238,12 +231,12 @@ def handle_command(ack, command):
         ack(f'Usage: /hl config <preset> or /hl config <key> <value>\nPresets: {preset_names}')
         return
 
-    if command_text == 'timeout' and _state_machine:
+    if command_text == 'timeout':
         hours = _state_machine.inactivity_timeout / 3600
         ack(f'Inactivity timeout: {hours:.2f} hours')
         return
 
-    if command_text.startswith('timeout ') and _state_machine:
+    if command_text.startswith('timeout '):
         try:
             hours = float(command_text.split(maxsplit=1)[1])
             if hours <= 0:
@@ -256,7 +249,7 @@ def handle_command(ack, command):
             ack('Usage: /hl timeout <hours>')
         return
 
-    if command_text == 'status' and _state_machine:
+    if command_text == 'status':
         ack(f'Status: {_state_machine.state.name}')
         return
 
@@ -298,6 +291,34 @@ def handle_command(ack, command):
         post_ephemeral_blocks(channel_id, blocks, user_id)
 
 
+def _delete_all(interaction: BlockInteraction):
+    delete_all_clips()
+    interaction.update_with_message("Deleted all clips!")
+
+
+def _delete_clip(interaction: BlockInteraction):
+    delete_clip(interaction.button_value)
+    interaction.refresh_blocks()
+
+
+# action_id -> (description for error messages, handler). All of these hold
+# file_read_lock while they run.
+QUICK_ACTIONS = {
+    "refresh": ("refreshing blocks", lambda i: i.refresh_blocks()),
+    "dismiss": ("dismissing", lambda i: i.update_with_message("Okay!")),
+    "delete-all": ("deleting all clips", _delete_all),
+    "delete-clip": ("deleting clip", _delete_clip),
+}
+# These start a thread that releases file_read_lock when it finishes, so the
+# lock is only released here if they fail before the thread starts.
+BACKGROUND_ACTIONS = {
+    "collect-all": ("collecting all clips", lambda i: collect_session_or_all(i, collect_all=True)),
+    "collect-session": ("collecting session", lambda i: collect_session_or_all(i, collect_all=False)),
+    "preview-clip": ("previewing clip", preview_clip),
+    "preview-session": ("previewing session", preview_session),
+}
+
+
 @app.action(re.compile(".*"))
 def handle_interaction(ack, body, action):
     ack()
@@ -311,9 +332,8 @@ def handle_interaction(ack, body, action):
         interaction.update_with_message("Okay!")
         return
 
-    if interaction.action_id in ("config-reset",) or \
-       interaction.action_id.startswith(("config-edit-", "config-set-")):
-        if _state_machine and _state_machine.state != State.IDLE:
+    if interaction.action_id.startswith(("config-reset", "config-edit-", "config-set-")):
+        if _state_machine.state != State.IDLE:
             interaction.update_with_message("Stop recording before editing config.")
             return
 
@@ -362,73 +382,21 @@ def handle_interaction(ack, body, action):
 
     file_read_lock.acquire()
 
-    if interaction.action_id == "refresh":
+    if interaction.action_id in QUICK_ACTIONS:
+        description, handler = QUICK_ACTIONS[interaction.action_id]
         try:
-            interaction.refresh_blocks()
+            handler(interaction)
         except Exception as e:
-            interaction.update_with_message(f"Error refreshing blocks: {e}")
+            interaction.update_with_message(f"Error {description}: {e}")
         finally:
             file_read_lock.release()
-        return
-
-    if interaction.action_id == "dismiss":
+    elif interaction.action_id in BACKGROUND_ACTIONS:
+        description, handler = BACKGROUND_ACTIONS[interaction.action_id]
         try:
-            interaction.update_with_message("Okay!")
-        finally:
-            file_read_lock.release()
-        return
-
-    if interaction.action_id == "delete-all":
-        try:
-            delete_all_clips()
-            interaction.update_with_message("Deleted all clips!")
-        except Exception as e:
-            interaction.update_with_message(f"Error deleting all clips: {e}")
-        finally:
-            file_read_lock.release()
-        return
-
-    if interaction.action_id == "delete-clip":
-        try:
-            delete_clip(interaction.button_value)
-            interaction.refresh_blocks()
-        except Exception as e:
-            interaction.update_with_message(f"Error deleting clip: {e}")
-        finally:
-            file_read_lock.release()
-        return
-
-    if interaction.action_id == "collect-all":
-        try:
-            collect_session_or_all(interaction, collect_all=True)
+            handler(interaction)
         except Exception as e:
             file_read_lock.release()
-            interaction.update_with_message(f"Error collecting all clips: {e}")
-        return
-
-    if interaction.action_id == "collect-session":
-        try:
-            collect_session_or_all(interaction, collect_all=False)
-        except Exception as e:
-            file_read_lock.release()
-            interaction.update_with_message(f"Error collecting session: {e}")
-        return
-
-    if interaction.action_id == "preview-clip":
-        try:
-            preview_clip(interaction)
-        except Exception as e:
-            file_read_lock.release()
-            interaction.update_with_message(f"Error previewing clip: {e}")
-        return
-
-    if interaction.action_id == "preview-session":
-        try:
-            preview_session(interaction)
-        except Exception as e:
-            file_read_lock.release()
-            interaction.update_with_message(f"Error previewing session: {e}")
-        return
-
-    file_read_lock.release()
-    logger.warning(f"Unhandled action_id: {interaction.action_id}")
+            interaction.update_with_message(f"Error {description}: {e}")
+    else:
+        file_read_lock.release()
+        logger.warning(f"Unhandled action_id: {interaction.action_id}")

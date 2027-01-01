@@ -8,20 +8,12 @@ import { SessionInfo } from "../components/viewer/SessionInfo";
 import { ClipActions } from "../components/viewer/ClipActions";
 import { OtherClips } from "../components/viewer/OtherClips";
 import { getSessions } from "../api/clips";
-import type { Session } from "../types";
-
-interface ClipMeta {
-  filename: string;
-  size: number;
-  created_at: string;
-  resolution_preset: string | null;
-  duration: number | null;
-}
+import type { Clip, Session } from "../types";
 
 export function ViewClipPage() {
   const { "*": filename } = useParams();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [clip, setClip] = useState<ClipMeta | null>(null);
+  const [clip, setClip] = useState<Clip | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [sessionIndex, setSessionIndex] = useState(0);
 
@@ -60,9 +52,6 @@ export function ViewClipPage() {
                   filename={clip.filename}
                   size={clip.size}
                   recorded={clip.created_at}
-                  resolution={null}
-                  resolutionPreset={clip.resolution_preset}
-                  fps={null}
                   duration={clip.duration}
                 />
                 {session && (
