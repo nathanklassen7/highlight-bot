@@ -17,7 +17,7 @@ To push updates, simply merge code to main and the Raspberry Pi will pull it whe
 ```bash
 sudo apt update && sudo apt install -y \
     python3-pip python3-venv python3-dev \
-    python3-picamera2 python3-numpy python3-opencv python3-scipy python3-gpiozero \
+    python3-picamera2 python3-numpy python3-gpiozero \
     jackd2 libjack-jackd2-dev liblo-dev libsndfile1-dev \
     tmux ffmpeg libcamera-apps git \
     network-manager dnsmasq-base avahi-daemon iw
@@ -44,27 +44,16 @@ source env/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4. Configure Slack App
+### 4. Change settings (optional)
 
-The bot uses **Slack Socket Mode**, which connects outbound over WebSocket — no public URL, ngrok, or port forwarding required.
-
-In your [Slack App settings](https://api.slack.com/apps):
-
-1. Go to **Socket Mode** and enable it.
-2. Go to **Basic Information → App-Level Tokens**, create a token with the `connections:write` scope. Copy the `xapp-...` token.
-3. Ensure your bot has the necessary **Bot Token Scopes** (under OAuth & Permissions): `app_mentions:read`, `chat:write`, `commands`, `files:write`.
-4. Ensure **Event Subscriptions** are enabled and `app_mention` is subscribed.
-5. Ensure your `/hl` **Slash Command** is registered.
-
-### 5. Configure environment
-
-Create a `.env` file in the project root:
+The defaults work without any settings. To change one, create a `.env` file in the project root:
 
 ```bash
-SLACK_BOT_TOKEN="xoxb-your-bot-token"
-SLACK_APP_TOKEN="xapp-your-app-level-token"
-# DISABLE_SLACK=1  # Set to 1 to disable the Slack server
+# BT_SHUTTER_DEVICE_NAME="AB Shutter3"  # Part of the Bluetooth shutter's name
+# SOUND_CARD_INDEX=3                    # Sound card that JACK records from
 ```
+
+### 5. Set up audio
 
 Pin the USB audio device to a stable card index at 3 so it doesn't shift between boots:
 
@@ -167,6 +156,8 @@ The bot will start automatically on boot.
 
 ## Guide
 
+Use the web page at `http://<pi-address>:8080` to start and stop recording, save a clip, change the camera settings, and watch, trim, download or delete clips. Clips stay on the Pi until you delete them.
+
 On the actual bot, the flashing red light indicates that it's recording. The green light should always be on — if it's not, there's an issue with the script.
 When the light is flashing, the bot is always recording and pushing the red button will save the PAST 20 seconds of footage.
 When you're done, hold the clip button down until the red light flashes fast a bunch of times. It should then be off (green light on but no flashing red light).
@@ -193,26 +184,21 @@ Good to know:
 - **Switch to Hotspot** on the WiFi page keeps HighlightBot open until you join a network or restart the Pi.
 - If the Pi has joined a network but your phone cannot reach it, that network probably blocks devices from seeing each other. If it also has no internet, restart the Pi to get HighlightBot back.
 - Networks that need a username or a browser sign-in are not supported.
-- If the Pi started without internet, restart it after joining a network to turn on the Slack commands.
 
-## Slack commands
+## Development
 
-| Command                     | Description                          |
-| --------------------------- | ------------------------------------ |
-| `/hl`                       | List saved clips (ephemeral)         |
-| `/hl public`                | List saved clips (posted to channel) |
-| `/hl start` or `/hl record` | Start recording                      |
-| `/hl stop`                  | Stop recording                       |
-| `/hl clip`                  | Save the last 20s as a clip          |
-| `/hl pic`                   | Capture a frame and post to channel  |
-| `/hl status`                | Show current state                   |
-| `/hl config`                | Show camera config                   |
-| `/hl config <key> <value>`  | Update a config value (while idle)   |
-| `/hl timeout`               | Show inactivity timeout              |
-| `/hl timeout <hours>`       | Set inactivity timeout               |
-| `/hl reboot`                | Reboot the Raspberry Pi              |
+The tests need `ffmpeg` but no Raspberry Pi:
 
-You can also @mention the bot with `start`, `stop`, `clip`, or `status`.
+```bash
+pip install -r requirements-dev.txt
+python3 -m pytest
+```
+
+The Pi serves the committed `frontend/dist`. Enable the pre-commit hook so it is rebuilt when the frontend changes:
+
+```bash
+git config core.hooksPath .githooks
+```
 
 ## Optimizing Pi Memory Headroom
 
@@ -234,11 +220,3 @@ Add to `/boot/firmware/config.txt`:
 ```ini
 gpu_mem=16
 ```
-
-## Tests
-
-```bash
-python3 -m unittest discover tests
-```
-
-These cover the WiFi code and need no Pi. They replace the system's network commands with `tests/fake_network.py`.

@@ -12,10 +12,9 @@ _local = threading.local()
 
 def _get_conn() -> sqlite3.Connection:
     if not hasattr(_local, "conn") or _local.conn is None:
-        _local.conn = sqlite3.connect(str(DB_PATH))
+        _local.conn = sqlite3.connect(str(DB_PATH), timeout=10)
         _local.conn.row_factory = sqlite3.Row
         _local.conn.execute("PRAGMA journal_mode=WAL")
-        _local.conn.execute("PRAGMA foreign_keys=ON")
     return _local.conn
 
 
@@ -63,34 +62,6 @@ def insert_clip(
     conn.commit()
 
 
-def get_clip(clip_id: str) -> Optional[dict]:
-    row = _get_conn().execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
-    return _row_to_dict(row) if row else None
-
-
-class ClipPrefixError(ValueError):
-    """Raised when a clip ID prefix cannot be resolved uniquely."""
-
-
-def resolve_clip_prefix(prefix: str) -> dict:
-    """Resolve a clip by ID prefix (length >= 8). Raises ClipPrefixError on failure."""
-    normalized = prefix.strip().lower()
-    if len(normalized) < 8:
-        raise ClipPrefixError(f"Prefix too short (need at least 8 chars): {prefix}")
-    if not all(c in "0123456789abcdef" for c in normalized):
-        raise ClipPrefixError(f"Invalid clip ID prefix: {prefix}")
-
-    rows = _get_conn().execute(
-        "SELECT * FROM clips WHERE id LIKE ?", (normalized + "%",)
-    ).fetchall()
-
-    if len(rows) == 0:
-        raise ClipPrefixError(f"No clip found for prefix: {normalized[:8]}")
-    if len(rows) > 1:
-        raise ClipPrefixError(f"Ambiguous prefix: {normalized[:8]}")
-    return _row_to_dict(rows[0])
-
-
 def get_clip_by_filename(filename: str) -> Optional[dict]:
     row = _get_conn().execute(
         "SELECT * FROM clips WHERE filename = ?", (filename,)
@@ -111,18 +82,20 @@ def delete_clip_record(filename: str):
     conn.commit()
 
 
-def delete_all_clip_records():
+def update_clip_snapshots(filename: str, snapshots: list[str]) -> bool:
+    """Returns False if the clip no longer exists."""
     conn = _get_conn()
-    conn.execute("DELETE FROM clips")
-    conn.commit()
-
-
-def update_clip_snapshots(filename: str, snapshots: list[str]):
-    conn = _get_conn()
-    conn.execute(
+    cursor = conn.execute(
         "UPDATE clips SET snapshots = ? WHERE filename = ?",
         (json.dumps(snapshots), filename),
     )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def update_clip_duration(filename: str, duration: float):
+    conn = _get_conn()
+    conn.execute("UPDATE clips SET duration = ? WHERE filename = ?", (duration, filename))
     conn.commit()
 
 

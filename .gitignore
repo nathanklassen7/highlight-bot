@@ -9,14 +9,18 @@ env/
 .env
 
 /clips/
+clips.db*
 /testclips/
 buffer.h264
 buffer.wav
-time.tme
+time.tme*
 snapshot.jpg
 camera_config.json
 audio_config.json
 settings.json
+*.json.tmp
+.DS_Store
 
 # Frontend
 frontend/node_modules/
+*.tsbuildinfo

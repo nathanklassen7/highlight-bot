@@ -35,6 +35,9 @@ export function ConfigField({ field, disabled, onSaved }: ConfigFieldProps) {
           disabled={disabled}
           className="w-28 px-2 py-1.5 border border-gray-300 rounded-md text-base disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
         >
+          <option value="" disabled>
+            Not set
+          </option>
           <option value="true">On</option>
           <option value="false">Off</option>
         </select>
