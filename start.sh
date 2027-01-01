@@ -1,7 +1,7 @@
 #!/bin/bash
 SCRIPT_DIR="$(cd "$(dirname -- "$0")" && pwd)"
 set -a
-source "$SCRIPT_DIR/.env"
+[ -f "$SCRIPT_DIR/.env" ] && source "$SCRIPT_DIR/.env"
 set +a
 SESSION="highlight-bot"
 
@@ -31,22 +31,7 @@ if [ "$TRAVEL_MODE" -eq 1 ]; then
     echo "Starting Wi-Fi hotspot ($HOTSPOT_SSID)..."
     sudo nmcli device wifi hotspot ifname wlan0 ssid "$HOTSPOT_SSID" password "$HOTSPOT_PASSWORD"
 
-    # Window 0: JACK server
-    tmux new-session -d -s "$SESSION" -n jack
-    tmux send-keys -t "$SESSION:jack" "cd $SCRIPT_DIR && bash jack_server_start.sh" Enter
-
-    sleep 2
-
-    # Window 1: main app (travel mode — no Slack server)
-    tmux new-window -t "$SESSION" -n app
-    tmux send-keys -t "$SESSION:app" "cd $SCRIPT_DIR && source env/bin/activate && until TRAVEL_MODE=1 python3 src/main.py; do echo 'App crashed, restarting in 5s'; sleep 5; done" Enter
 else
-    # Window 0: JACK server
-    tmux new-session -d -s "$SESSION" -n jack
-    tmux send-keys -t "$SESSION:jack" "cd $SCRIPT_DIR && bash jack_server_start.sh" Enter
-
-    sleep 2
-
     # Pull latest code
     echo "Pulling latest code..."
     if cd "$SCRIPT_DIR" && git pull origin main; then
@@ -55,8 +40,14 @@ else
     else
         echo "Warning: git pull failed; skipping requirements install."
     fi
-
-    # Window 1: main app (normal mode — Slack + web server)
-    tmux new-window -t "$SESSION" -n app
-    tmux send-keys -t "$SESSION:app" "cd $SCRIPT_DIR && source env/bin/activate && until python3 src/main.py; do echo 'App crashed, restarting in 5s'; sleep 5; done" Enter
 fi
+
+# Window 0: JACK server
+tmux new-session -d -s "$SESSION" -n jack
+tmux send-keys -t "$SESSION:jack" "cd $SCRIPT_DIR && bash jack_server_start.sh" Enter
+
+sleep 2
+
+# Window 1: main app
+tmux new-window -t "$SESSION" -n app
+tmux send-keys -t "$SESSION:app" "cd $SCRIPT_DIR && source env/bin/activate && until python3 src/main.py; do echo 'App crashed, restarting in 5s'; sleep 5; done" Enter
