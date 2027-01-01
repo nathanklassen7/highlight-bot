@@ -1,4 +1,4 @@
-import type { Session } from "../types";
+import type { Clip, Session } from "../types";
 
 export async function getSessions(): Promise<Session[]> {
   const res = await fetch("/api/clips");
@@ -10,6 +10,23 @@ export async function deleteClip(
 ): Promise<{ status?: string; error?: string }> {
   const res = await fetch(`/api/clips/${filename}`, { method: "DELETE" });
   return res.json();
+}
+
+export async function deleteClips(ids: string[]): Promise<{
+  deleted?: string[];
+  failed?: { id: string; error: string }[];
+  error?: string;
+}> {
+  const res = await fetch("/api/clips/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  return res.json();
+}
+
+export function zipUrl(clips: Clip[]): string {
+  return `/api/clips/zip?ids=${clips.map((c) => c.id).join(",")}`;
 }
 
 export async function trimClip(

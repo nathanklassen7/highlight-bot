@@ -1,4 +1,5 @@
 export interface Clip {
+  id: string;
   filename: string;
   path: string;
   size: number;
