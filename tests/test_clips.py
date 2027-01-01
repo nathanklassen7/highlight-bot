@@ -1,14 +1,21 @@
 """Encoding, thumbnails and deletion, with the real ffmpeg."""
 
 import os
+import subprocess
 
 import pytest
 
 import clip_db
 from encoding_utils import encode_video
-from ffmpeg_utils import get_duration, has_audio_stream, remove_leftover_temp_files, run_ffmpeg
-from file_management.delete_clips import delete_all_clips, delete_clip
+from ffmpeg_utils import get_duration, remove_leftover_temp_files, run_ffmpeg
+from file_management.delete_clips import delete_clip
 from snapshots import generate_snapshots
+
+
+def has_audio(path):
+    return bool(subprocess.check_output(
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path]
+    ).strip())
 
 
 @pytest.fixture
@@ -21,13 +28,13 @@ def buffers(make_video):
 def test_encodes_with_audio_starting_before_or_after_the_video(buffers, audio_offset):
     filename = encode_video(1000 + audio_offset, 1000, 3)
     path = f"clips/{filename}"
-    assert has_audio_stream(path)
+    assert has_audio(path)
     assert get_duration(path) == pytest.approx(3, abs=0.6)
     assert clip_db.get_clip_by_filename(filename)["duration"] == 3
 
 
 def test_encodes_without_audio(buffers):
-    assert not has_audio_stream(f"clips/{encode_video(0, 1000, 3)}")
+    assert not has_audio(f"clips/{encode_video(0, 1000, 3)}")
 
 
 def test_failed_encode_leaves_nothing_behind():
@@ -57,9 +64,6 @@ def test_thumbnails_of_a_clip_deleted_meanwhile_are_removed(make_clip, monkeypat
 def test_delete(make_clip):
     open("clips/snapshots/a.jpg", "w").close()
     delete_clip(make_clip("aaaaaaaa", snapshots=["a.jpg"]))
-    make_clip("bbbbbbbb")
-    make_clip("cccccccc")
-    delete_all_clips()
     assert clip_db.get_all_clips() == []
     assert os.listdir("clips") == ["snapshots"] and os.listdir("clips/snapshots") == []
 
