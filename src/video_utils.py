@@ -16,7 +16,7 @@ FRAME_TIMEOUT_S = 10
 
 ensure_config("camera_config.json", "default_camera_config.json")
 
-# The state machine, web server and Slack threads all use the camera. Hold this
+# The state machine and web server threads both use the camera. Hold this
 # while opening, starting, stopping or reconfiguring it.
 camera_lock = RLock()
 

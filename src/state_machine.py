@@ -32,13 +32,13 @@ class StateMachine:
         self._transitions: dict[tuple[State, EventType], callable] = {
             (State.IDLE, EventType.BUTTON_SHORT_PRESS): self._idle_to_recording,
             (State.IDLE, EventType.BUTTON_LONG_PRESS): self._idle_to_recording,
-            (State.IDLE, EventType.SLACK_START): self._idle_to_recording,
+            (State.IDLE, EventType.WEB_START): self._idle_to_recording,
 
             (State.RECORDING, EventType.BUTTON_SHORT_PRESS): self._recording_to_saving,
-            (State.RECORDING, EventType.SLACK_CLIP): self._recording_to_saving,
+            (State.RECORDING, EventType.WEB_CLIP): self._recording_to_saving,
 
             (State.RECORDING, EventType.BUTTON_LONG_PRESS): self._recording_to_idle,
-            (State.RECORDING, EventType.SLACK_STOP): self._recording_to_idle,
+            (State.RECORDING, EventType.WEB_STOP): self._recording_to_idle,
             (State.RECORDING, EventType.INACTIVITY_TIMEOUT): self._recording_to_idle,
             (State.RECORDING, EventType.POKE): self._poke,
 
