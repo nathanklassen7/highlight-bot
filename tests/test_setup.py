@@ -63,6 +63,7 @@ def release(tmp_path, monkeypatch):
     remote = tmp_path / 'upstream'
     install = tmp_path / 'pi'
     monkeypatch.delenv('AUTO_UPDATE', raising=False)
+    monkeypatch.delenv('UPDATE_BRANCH', raising=False)
 
     def git(*args):
         subprocess.run(['git', '-C', remote, *args], check=True)
@@ -113,6 +114,41 @@ def test_fast_forward_and_no_repeat_install(release):
     commands.clear()
     update.update()
     assert not any(c[0] in ('systemctl', 'scripts/environment.sh') for c in commands)
+
+
+def test_update_branch_is_followed_instead_of_main(release, monkeypatch):
+    update, _ = release
+    # Only dev has the new commit, so following main would find nothing.
+    update.run('git', '-C', '../upstream', 'checkout', '-b', 'dev')
+    update.run('git', '-C', '../upstream', 'branch', '-f', 'main', 'HEAD~1')
+    update.run('git', 'checkout', '-b', 'dev')
+    monkeypatch.setenv('UPDATE_BRANCH', 'dev')
+    update.update()
+    assert Path('version').read_text() == 'new'
+    assert update.run('git', 'branch', '--show-current') == 'dev'
+
+
+@pytest.mark.parametrize('checked_out, configured, message', [
+    ('main', 'dev', 'On main, not dev'),
+    ('dev', '', 'On dev, not main'),
+])
+def test_other_branch_is_left_alone(release, monkeypatch, checked_out, configured, message):
+    update, commands = release
+    update.run('git', 'checkout', '-B', checked_out)
+    monkeypatch.setenv('UPDATE_BRANCH', configured)
+    update.update()
+    assert (update.RUNTIME / 'status').read_text().startswith(message)
+    assert Path('version').read_text() == 'old'
+    assert not any(c[0] == 'systemctl' for c in commands)
+
+
+def test_missing_update_branch_preserves_install(release, monkeypatch):
+    update, commands = release
+    update.run('git', 'checkout', '-b', 'deleted')
+    monkeypatch.setenv('UPDATE_BRANCH', 'deleted')
+    update.update()
+    assert 'Could not reach origin/deleted' in (update.RUNTIME / 'status').read_text()
+    assert not any(c[0] == 'systemctl' for c in commands)
 
 
 def test_startup_failure_rolls_back_code_and_dependencies(release, monkeypatch):

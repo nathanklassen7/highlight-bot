@@ -60,9 +60,20 @@ If audio is missing, check `jack_lsp -s default` for `system:capture_1` and chec
 
 ## Updates
 
-The home page shows the running Git revision and latest update result. A user timer checks origin/main 45 seconds after startup. Set `AUTO_UPDATE=0` in `.env` to disable the check. A failed fetch, local edits, or a running recording leaves the current version running. Retry a deferred check manually while idle or at the next boot.
+The home page shows the running Git revision and latest update result. A user timer checks origin/main, or the branch set in `UPDATE_BRANCH`, 45 seconds after startup. Set `AUTO_UPDATE=0` in `.env` to disable the check. A failed fetch, local edits, or a running recording leaves the current version running. Retry a deferred check manually while idle or at the next boot.
 
-Application updates must fast-forward main. They stage and validate a checkout, reusing the environment when Python and requirements match. If the restarted app fails the HTTP health check, the updater restores the previous commit and Python environment. Interrupted installs leave a recovery marker for the next check. Keep old environments in `.runtime/` available for recovery. Rollback does not revert user data or database changes. For installer, WiFi helper or systemd changes, review the changes and run `git pull --ff-only origin main && ./setup.sh` while idle.
+To make one bot follow a different branch, check the branch out while idle and run setup:
+
+```bash
+cd ~/highlight-bot
+git fetch origin
+git switch my-branch
+./setup.sh
+```
+
+Then set `UPDATE_BRANCH=my-branch` in that bot's `.env`. Other bots keep following main. The updater never switches branches itself. If the checked-out branch and `UPDATE_BRANCH` differ, it skips the update and the home page says so. The branch must contain `UPDATE_BRANCH` support, so rebase or merge older branches first. To go back, switch to main, run setup and remove the setting.
+
+Application updates must fast-forward the followed branch. Avoid force-pushing a branch that a bot follows, because the update fails until you reset the checkout by hand. Updates stage and validate a checkout, reusing the environment when Python and requirements match. If the restarted app fails the HTTP health check, the updater restores the previous commit and Python environment. Interrupted installs leave a recovery marker for the next check. Keep old environments in `.runtime/` available for recovery. Rollback does not revert user data or database changes. For installer, WiFi helper or systemd changes, review the changes and run `git pull --ff-only && ./setup.sh` while idle.
 
 ## Guide
 

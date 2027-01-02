@@ -70,14 +70,19 @@ def update():
         return
     if os.getenv('AUTO_UPDATE') == '0':
         return status('Automatic updates disabled')
-    if run('git', 'branch', '--show-current') != 'main' or run('git', 'status', '--porcelain'):
-        return status('Local changes or non-main branch · update skipped')
+    branch = os.getenv('UPDATE_BRANCH') or 'main'
+    # Never switch branches here. Rollback can only move the branch that is checked out.
+    checked_out = run('git', 'branch', '--show-current') or 'a detached commit'
+    if checked_out != branch:
+        return status(f'On {checked_out}, not {branch} · update skipped')
+    if run('git', 'status', '--porcelain'):
+        return status('Local changes · update skipped')
     old = run('git', 'rev-parse', 'HEAD')
     status('Checking for updates')
     try:
-        run('git', 'fetch', '--no-tags', 'origin', 'main', timeout=30)
+        run('git', 'fetch', '--no-tags', 'origin', 'refs/heads/' + branch, timeout=30)
     except (subprocess.SubprocessError, OSError):
-        return status('Could not reach origin · running installed version')
+        return status(f'Could not reach origin/{branch} · running installed version')
     new = run('git', 'rev-parse', 'FETCH_HEAD')
     if new == old:
         return status('Up to date')
