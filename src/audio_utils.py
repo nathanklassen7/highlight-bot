@@ -64,7 +64,7 @@ def start_recording_audio():
         os.remove(AUDIO_BUFFER_FILE)
 
     _capture = Popen([
-        'jack_capture', '-O', str(PORT), '--port', 'system:capture_1',
+        'jack_capture', '--no-stdin', '-O', str(PORT), '--port', 'system:capture_1',
         '--timemachine', '--timemachine-prebuffer', str(_buffer_duration()),
         '-Hc', os.path.abspath('jack_finish.sh'), os.path.abspath(AUDIO_BUFFER_FILE),
     ])
