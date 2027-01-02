@@ -1,0 +1,16 @@
+[Unit]
+Description=Highlight Bot
+Wants=highlight-bot-audio.service
+After=highlight-bot-audio.service
+
+[Service]
+WorkingDirectory=%h/highlight-bot
+EnvironmentFile=-%h/highlight-bot/.env
+ExecStart=%h/highlight-bot/start.sh --service
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

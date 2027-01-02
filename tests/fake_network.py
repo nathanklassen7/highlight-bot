@@ -62,9 +62,11 @@ class FakeNetwork:
             return (0 if self._has_internet() else 1), '', ''
         if args[0] == 'iw':
             return 0, self.hotspot_clients, ''
-        if args[0] == 'install':
-            self._files[args[-1]] = stdin
-            return 0, '', ''
+        if args[0] == 'profile':
+            import json
+            from wifi_helper import profile_file
+            self._files[args[1]] = profile_file(args[1], *json.loads(stdin))
+            return self._load(args[1])
         command = ' '.join(args[1:])
         for pattern, handler in (
             (r'.*connection load (.*)', self._load),

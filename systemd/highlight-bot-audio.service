@@ -1,0 +1,11 @@
+[Unit]
+Description=Highlight Bot JACK capture server
+PartOf=highlight-bot.service
+
+[Service]
+WorkingDirectory=%h/highlight-bot
+EnvironmentFile=-%h/highlight-bot/.env
+ExecStart=%h/highlight-bot/jack_server_start.sh
+ExecStartPost=/bin/bash -c 'for n in {1..30}; do jack_lsp -s default 2>/dev/null | grep -q ^system:capture_1 && exit 0; sleep 0.25; done; exit 1'
+Restart=always
+RestartSec=10

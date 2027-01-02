@@ -109,6 +109,12 @@ class JoinTest(WifiTest):
         self.assertEqual(self.join('Office', 'wrong-pass')['now_on'], 'HighlightBot')
         self.assertEqual(self.net.active, HOTSPOT_UUID)
 
+    def test_hotspot_uses_5ghz_channel_36(self):
+        self.wifi.open_hotspot()
+        command = next(cmd for cmd in self.net.commands if 'device wifi hotspot' in cmd)
+        self.assertIn('band a', command)
+        self.assertIn('channel 36', command)
+
     def test_no_address(self):
         self.net.add_network('Broken', 'broken-pass', dhcp=False)
         self.wifi.open_hotspot()
@@ -246,11 +252,11 @@ class WatchTest(WifiTest):
         self.watch_for(1000)
         self.assertEqual(self.net.active, HOTSPOT_UUID)
 
-    def test_does_not_return_to_a_network_without_internet(self):
+    def test_returns_to_a_saved_lan_without_internet(self):
         self.watch_for(80)
         self.net.air['Office'] = {**self.office, 'internet': False}
         self.watch_for(320)
-        self.assertEqual(self.net.active, HOTSPOT_UUID)
+        self.assertEqual(self.net.on, 'Office')
 
     def test_ethernet_makes_the_hotspot_unnecessary(self):
         self.net.ethernet = True

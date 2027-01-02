@@ -24,3 +24,4 @@ settings.json
 # Frontend
 frontend/node_modules/
 *.tsbuildinfo
+/.runtime/

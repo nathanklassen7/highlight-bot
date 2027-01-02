@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for Highlight Bot updates after startup
+
+[Timer]
+OnActiveSec=45s
+
+[Install]
+WantedBy=timers.target

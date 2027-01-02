@@ -1,158 +1,68 @@
-This code runs on a Raspberry Pi in the Faire office. It records video into a circular buffer, and when the Clip button is pressed it saves the **past** 20 seconds of footage.
+# Highlight Bot
 
-To push updates, simply merge code to main and the Raspberry Pi will pull it when it is next rebooted.
+A Raspberry Pi records video and audio in a circular buffer. Press the clip button to save the previous 20 seconds. Clips, snapshots and settings live on the Pi.
 
-## Setup on a new Raspberry Pi
+## Install on a fresh Pi
 
-### Prerequisites
+Use Raspberry Pi Imager to write **Raspberry Pi OS Lite (64-bit, Trixie)** to a Pi 4. Set a unique hostname, user, WiFi country, WiFi credentials and SSH access in Imager. Connect the CSI camera, GPIO button and LEDs, and USB audio input. Boot the Pi and SSH in as the configured user.
 
-- Raspberry Pi 4 (2GB+ RAM recommended)
-- Raspberry Pi OS (headless / Lite recommended)
-- Camera module connected via CSI
-- USB audio interface
-- SSH access
-
-### 1. Install system dependencies
+Run this on the Pi after the installer is on GitHub main. It downloads the bootstrap script, installs Git if missing and runs setup. The initial install needs internet and your sudo password.
 
 ```bash
-sudo apt update && sudo apt install -y \
-    python3-pip python3-venv python3-dev \
-    python3-picamera2 python3-numpy python3-gpiozero \
-    jackd2 libjack-jackd2-dev liblo-dev libsndfile1-dev \
-    tmux ffmpeg libcamera-apps git \
-    network-manager dnsmasq-base avahi-daemon iw
+curl -fsSLo /tmp/highlight-install.sh https://raw.githubusercontent.com/nathanklassen7/highlight-bot/main/install.sh && bash /tmp/highlight-install.sh
 ```
 
-### 2. Build jack_capture from source
+For an existing clone, run `cd ~/highlight-bot && ./setup.sh`. Run as the bot user, without prefixing the script with sudo. Setup leaves the hostname and existing WiFi profiles alone. It installs packages, builds a pinned OSC-enabled jack_capture, creates an isolated Python environment with system camera libraries, creates missing config files and enables the user services at boot. The included web build needs no Node installation on the Pi.
 
-The apt version of `jack_capture` is compiled without OSC support. Build from source with `liblo`:
+Open **http://YOUR-HOSTNAME.local:8080** on the same LAN or use the address from `hostname -I`. The bot starts idle. Press the button once to start recording. No cloud login, Slack credentials or Tailscale installation is needed. Only use trusted networks since the local web interface can view and delete clips and manage WiFi without sign-in.
 
-```bash
-git clone https://github.com/kmatheussen/jack_capture.git /tmp/jack_capture
-cd /tmp/jack_capture
-make
-sudo make install
-```
+## Upgrading an older tmux installation
 
-### 3. Clone and install
+Do this once while idle, before letting the old boot script pull the new branch. Keep a backup of the existing database, clips and configuration. Stop the old service before pulling, so its original stop script is still available.
 
 ```bash
-git clone <repo-url> ~/highlight-bot
 cd ~/highlight-bot
-python3 -m venv --system-site-packages env
-source env/bin/activate
-pip install -r requirements.txt
+systemctl --user stop highlight-bot
+git status --short
+# If you have edited tracked files, back up those changes before continuing.
+git pull --ff-only origin main
+./setup.sh
 ```
 
-### 4. Change settings (optional)
+If the only local changes are generated environment files, move the old environment aside with `mv env "env.backup-$(date +%s)"` and run `git restore -- env` **before** the first pull on the old revision. The new runtime lives in `.runtime/` and does not use the old virtual environment. If the old script already pulled the change, run setup directly. The installer saves a previous regular user unit as `*.pre-setup` before replacing it. Existing ALSA index settings can stay in place.
 
-The defaults work without any settings. To change one, create a `.env` file in the project root:
+## Settings
 
-```bash
-# BT_SHUTTER_DEVICE_NAME="AB Shutter3"  # Part of the Bluetooth shutter's name
-# SOUND_CARD_INDEX=3                    # Sound card that JACK records from
-```
+Copy `.env.example` to `.env` if you want overrides. Use simple systemd environment assignments. Restart with `systemctl --user restart highlight-bot` after editing. Existing settings, `clips/`, `clips.db` and `.env` survive setup. Camera and audio settings are initialized from the default JSON files only when missing.
 
-### 5. Set up audio
+- Audio selection uses the ALSA ID of the USB capture card. If multiple inputs match, check `arecord -l` and set `SOUND_CARD_INDEX` to an ALSA ID (preferred) or card number. Device zero must have a capture channel. JACK uses normal scheduling when real-time priority is unavailable.
+- Set `BT_SHUTTER_DEVICE_NAME` for a different paired remote. Bluetooth is optional.
+- Set `HOTSPOT_SSID` and `HOTSPOT_PASSWORD` to customize the defaults below. Use a unique password of 8–63 ASCII characters. The WiFi page displays these credentials to LAN users.
+- The bot uses a root-owned helper at `/usr/local/libexec/highlight-bot-wifi` via a dedicated sudoers rule. The account can manage WiFi profiles without an interactive prompt. It does not need unrestricted passwordless sudo.
+- Remote access is optional. If you already use Tailscale, the same port works on the Pi’s tailnet address.
 
-Pin the USB audio device to a stable card index at 3 so it doesn't shift between boots:
+## Operating and troubleshooting
 
-```bash
-echo 'options snd_usb_audio index=3' | sudo tee /etc/modprobe.d/alsa-base.conf
-```
+Run from `~/highlight-bot`.
 
-Both `camera_config.json` and `audio_config.json` are created automatically from their defaults on first run. To customize them beforehand:
+| Command | Purpose |
+| --- | --- |
+| `./doctor.sh` | Check camera enumeration, audio, GPIO, WiFi, disk space, startup and the web API without recording or disconnecting |
+| `./doctor.sh --hotspot` | While idle on saved WiFi, switch to the configured hotspot for one minute. SSH disconnects. A separate user timer retries the original profile three times. |
+| `systemctl --user status highlight-bot highlight-bot-audio` | Check the Python application and JACK |
+| `./stop.sh` / `./start.sh` | Stop or start the bot and audio service |
+| `journalctl -b --user-unit=highlight-bot --user-unit=highlight-bot-audio -f` | Follow service logs |
+| `systemctl --user start highlight-bot-update` | Check for an update now |
+| `journalctl -b --user-unit=highlight-bot-update` | Inspect the last update |
+| `journalctl -b --user-unit=highlight-bot-recover` | Inspect hotspot test recovery |
 
-```bash
-cp default_camera_config.json camera_config.json
-cp default_audio_config.json audio_config.json
-```
+If audio is missing, check `jack_lsp -s default` for `system:capture_1` and check for another audio server holding the card. If the hotspot is missing, verify the country with `sudo iw reg get` and that channel 36 is allowed. If needed set your actual WiFi country through `sudo raspi-config`. An access point without internet is expected. Use Ethernet for recovery if the previous WiFi network is unavailable. Diagnostics cannot confirm LED wiring or recording quality. Make and play a short test clip to verify both picture and sound.
 
-### 6. Set up auto-start
+## Updates
 
-Install the systemd user service:
+The home page shows the running Git revision and latest update result. A user timer checks origin/main 45 seconds after startup. Set `AUTO_UPDATE=0` in `.env` to disable the check. A failed fetch, local edits, or a running recording leaves the current version running. Retry a deferred check manually while idle or at the next boot.
 
-```bash
-mkdir -p ~/.config/systemd/user
-
-cat > ~/.config/systemd/user/highlight-bot.service << 'EOF'
-[Unit]
-Description=Highlight Bot
-After=network-online.target sound.target
-Wants=network-online.target
-
-[Service]
-Type=forking
-ExecStart=%h/highlight-bot/start.sh
-ExecStop=%h/highlight-bot/stop.sh
-RemainAfterExit=yes
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-EOF
-
-loginctl enable-linger $USER
-systemctl --user daemon-reload
-systemctl --user enable highlight-bot.service
-```
-
-### 7. Set up WiFi
-
-The WiFi page needs NetworkManager, which is the default on Raspberry Pi OS Bookworm and later. Run these once:
-
-```bash
-# Turns the WiFi radio on. Use your own country code.
-sudo raspi-config nonint do_wifi_country CA
-
-# Optional: gives the Pi the address http://highlightbot.local:8080
-sudo raspi-config nonint do_hostname highlightbot
-```
-
-The user that runs the bot must be able to use `sudo` without a password. This is the default on Raspberry Pi OS.
-
-See [Connecting the Pi to a new WiFi network](#connecting-the-pi-to-a-new-wifi-network) for how to join a network.
-
-### 8. Install Tailscale (remote access)
-
-Tailscale lets you access the web server from your phone over any network.
-
-```bash
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up
-```
-
-Follow the printed URL to authenticate. The Pi will reconnect automatically on every boot. The web UI is then reachable at `http://<pi-tailscale-ip>:8080`.
-
-### 9. (Optional) Disable the desktop (Not required on Pi OS Lite)
-
-Free up ~400MB of RAM by booting to CLI:
-
-```bash
-sudo raspi-config nonint do_boot_behaviour B1
-```
-
-### 10. Reboot
-
-```bash
-sudo reboot
-```
-
-The bot will start automatically on boot.
-
-## Managing the bot
-
-| Action                | Command                                  |
-| --------------------- | ---------------------------------------- |
-| View processes        | `tmux attach -t highlight-bot`           |
-| Switch windows        | `Ctrl-B 0` (jack), `Ctrl-B 1` (app)      |
-| Detach (keep running) | `Ctrl-B d`                               |
-| Stop                  | `systemctl --user stop highlight-bot`    |
-| Start                 | `systemctl --user start highlight-bot`   |
-| Restart               | `systemctl --user restart highlight-bot` |
-| Status                | `systemctl --user status highlight-bot`  |
-| Logs                  | `journalctl --user -u highlight-bot -f`  |
+Application updates must fast-forward main. They stage and validate a checkout, reusing the environment when Python and requirements match. If the restarted app fails the HTTP health check, the updater restores the previous commit and Python environment. Interrupted installs leave a recovery marker for the next check. Keep old environments in `.runtime/` available for recovery. Rollback does not revert user data or database changes. For installer, WiFi helper or systemd changes, review the changes and run `git pull --ff-only origin main && ./setup.sh` while idle.
 
 ## Guide
 
@@ -167,7 +77,7 @@ To wake it up, just press the clip button. It should start flashing red again.
 
 ## Connecting the Pi to a new WiFi network
 
-You only need a phone. If the Pi finds no internet when it starts, it opens its own WiFi network.
+If the Pi has neither WiFi nor Ethernet for about a minute, it opens its own 5 GHz WiFi network on channel 36. Use a phone that supports 5 GHz WiFi to join it.
 
 1. Plug in the Pi and wait about 2 minutes.
 2. On your phone, join the WiFi network **HighlightBot** with the password **highlights**. If the phone warns that there is no internet, stay connected.
@@ -177,19 +87,19 @@ You only need a phone. If the Pi finds no internet when it starts, it opens its 
 
 If joining fails, the Pi goes back to the network it was on, or to HighlightBot, within about 2 minutes. Reconnect your phone to it and the page shows the reason.
 
-After joining, the Pi is at `http://<hostname>.local:8080`, for example `http://highlightbot.local:8080`. The page also shows its IP address, for phones that cannot open `.local` addresses. The Tailscale address keeps working on every network with internet.
+After joining, the Pi is at `http://<hostname>.local:8080`, for example `http://highlightbot.local:8080`. The page also shows its IP address, for phones that cannot open `.local` addresses.
 
 Good to know:
 
 - The Pi remembers every network it has joined and reconnects to them by itself, also after a restart.
-- If the Pi loses its network while running, it opens HighlightBot after about a minute. It then looks for a saved network with internet every 5 minutes, unless a phone is connected to HighlightBot.
+- If the Pi loses its network while running, it opens HighlightBot after about a minute. It then looks for a saved network every 5 minutes, unless a phone is connected to HighlightBot.
 - **Switch to Hotspot** on the WiFi page keeps HighlightBot open until you join a network or restart the Pi.
-- If the Pi has joined a network but your phone cannot reach it, that network probably blocks devices from seeing each other. If it also has no internet, restart the Pi to get HighlightBot back.
+- If the Pi has joined a network but your phone cannot reach it, that network probably blocks devices from seeing each other. A working LAN is kept even if internet is unavailable. Use Ethernet or the WiFi page to change networks.
 - Networks that need a username or a browser sign-in are not supported.
 
 ## Development
 
-The tests need `ffmpeg` but no Raspberry Pi:
+Pull requests run Python tests and rebuild the frontend. Use Python 3.11+ and FFmpeg locally. The tests simulate Pi hardware.
 
 ```bash
 pip install -r requirements-dev.txt
@@ -200,25 +110,4 @@ The Pi serves the committed `frontend/dist`. Enable the pre-commit hook so it is
 
 ```bash
 git config core.hooksPath .githooks
-```
-
-## Optimizing Pi Memory Headroom
-
-### Disabling Audio Servers for JACK (Headless Raspberry Pi)
-
-When using JACK for audio recording, PulseAudio and PipeWire can be disabled.
-
-Disable and mask all conflicting audio services:
-
-```bash
-systemctl --user disable --now pulseaudio pulseaudio.socket pipewire pipewire-pulse wireplumber
-systemctl --user mask pulseaudio pulseaudio.socket pipewire pipewire-pulse wireplumber
-```
-
-### Reduce GPU memory
-
-Add to `/boot/firmware/config.txt`:
-
-```ini
-gpu_mem=16
 ```

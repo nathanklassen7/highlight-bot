@@ -6,11 +6,11 @@ a network or on the hotspot.
 
 `run_command` is the only place that touches the system. Tests pass a stand-in.
 
-Run as a script, this file opens the hotspot (start.sh does this at boot).
+Run as a script, this file opens the hotspot.
 """
 import json
 import logging
-import re
+import os
 import shutil
 import socket
 import subprocess
@@ -20,15 +20,16 @@ import uuid
 from pathlib import Path
 from threading import Lock, Thread
 
+from wifi_helper import check_credentials
+
 logger = logging.getLogger(__name__)
 
 WIFI_DEVICE = 'wlan0'
 HOTSPOT_NAME = 'Hotspot'
-HOTSPOT_SSID = 'HighlightBot'
-HOTSPOT_PASSWORD = 'highlights'
+HOTSPOT_SSID = os.getenv('HOTSPOT_SSID', 'HighlightBot')
+HOTSPOT_PASSWORD = os.getenv('HOTSPOT_PASSWORD', 'highlights')
 WEB_PORT = 8080
-# NetworkManager forgets profiles in this folder at reboot.
-MEMORY_PROFILES = '/run/NetworkManager/system-connections'
+WIFI_HELPER = '/usr/local/libexec/highlight-bot-wifi'
 SCAN_CACHE = Path(__file__).parent.parent / 'wifi_networks.json'
 
 # Lets the HTTP response reach the phone before the hotspot carrying it closes.
@@ -44,6 +45,9 @@ def run_command(args, stdin=None, timeout=15):
     """Run a system command. Returns (exit code, stdout, stderr)."""
     # nmcli replaces non-ASCII characters in SSIDs with "?" outside a UTF-8
     # locale, and join failures are recognised by their English text.
+    if args[:2] == ['sudo', '-n']:
+        stdin = json.dumps([args[2:], stdin])
+        args = ['sudo', '-n', WIFI_HELPER]
     command = ['env', 'LC_ALL=C.UTF-8', *args]
     try:
         result = subprocess.run(
@@ -87,36 +91,6 @@ def classify_security(security):
     if security and security != 'OWE-TM':
         return 'unsupported'
     return 'open'
-
-
-def check_credentials(ssid, password):
-    """Raise ValueError for input that no network could accept."""
-    if not 1 <= len(ssid.encode()) <= 32:
-        raise ValueError('Network names are 1 to 32 characters long.')
-    if any(ord(char) < 32 for char in ssid + password):
-        raise ValueError('The network name or password has an invalid character.')
-    is_raw_key = re.fullmatch(r'[0-9a-fA-F]{64}', password)
-    if password and not is_raw_key and not 8 <= len(password.encode()) <= 63:
-        raise ValueError('WiFi passwords are 8 to 63 characters long.')
-
-
-def profile_file(profile_uuid, ssid, password, hidden, key_type):
-    """Build a NetworkManager profile. `key_type` is None for open networks."""
-    def escape(value):
-        value = value.replace('\\', '\\\\')
-        return '\\s' + value[1:] if value.startswith(' ') else value
-
-    lines = [
-        '[connection]', f'id={escape(ssid)}', f'uuid={profile_uuid}', 'type=wifi',
-        f'interface-name={WIFI_DEVICE}', 'autoconnect=false',
-        # The SSID as byte values, which needs no escaping.
-        '[wifi]', 'mode=infrastructure', 'ssid=' + ''.join(f'{b};' for b in ssid.encode()),
-        f'hidden={str(hidden).lower()}',
-        '[ipv4]', 'method=auto', '[ipv6]', 'method=auto',
-    ]
-    if key_type:
-        lines += ['[wifi-security]', f'key-mgmt={key_type}', f'psk={escape(password)}']
-    return '\n'.join(lines) + '\n'
 
 
 def explain_failure(ssid, code, error):
@@ -332,6 +306,7 @@ class WifiManager:
 
         self._lost_since = None
         if mode != 'hotspot':
+            self._hotspot_requested = False
             self._next_return = 0
         elif not self._next_return:
             self._next_return = now + RETURN_INTERVAL
@@ -353,11 +328,8 @@ class WifiManager:
                 except WifiError as error:
                     logger.info('Could not return to a saved network: %s', error)
                     continue
-                # Same rule as start.sh: without internet the Pi may be
-                # unreachable there, so the hotspot is the safer place.
-                if self._has_internet():
-                    logger.info('Back on "%s"', profile['ssid'])
-                    return
+                logger.info('Back on "%s"', profile['ssid'])
+                return
         except Exception:
             logger.exception('Returning to a saved network failed')
         self._raise_hotspot()
@@ -380,7 +352,8 @@ class WifiManager:
             self._nmcli('radio', 'wifi', 'on', root=True)
             code, _, error = self._nmcli(
                 'device', 'wifi', 'hotspot', 'ifname', WIFI_DEVICE, 'con-name', HOTSPOT_NAME,
-                'ssid', HOTSPOT_SSID, 'password', HOTSPOT_PASSWORD, root=True, timeout=30)
+                'ssid', HOTSPOT_SSID, 'band', 'a', 'channel', '36',
+                'password', HOTSPOT_PASSWORD, root=True, timeout=30)
             if code == 0:
                 return True
             logger.error('Could not open the hotspot: %s', error.strip())
@@ -510,14 +483,9 @@ class WifiManager:
         if needs_password:
             key_type = 'sae' if network and network['wpa3_only'] else 'wpa-psk'
         profile_uuid = str(uuid.uuid4())
-        path = f'{MEMORY_PROFILES}/{profile_uuid}.nmconnection'
-        # The profile goes in on stdin because it holds the password: sudo logs
-        # every command line, and any user can read another process's arguments.
         code, _, error = self._run(
-            ['sudo', '-n', 'install', '-m', '600', '/dev/stdin', path],
-            stdin=profile_file(profile_uuid, ssid, password, hidden, key_type))
-        if code == 0:
-            code, _, error = self._nmcli('connection', 'load', path, root=True)
+            ['sudo', '-n', 'profile', profile_uuid],
+            stdin=json.dumps([ssid, password, hidden, key_type]))
         if code != 0:
             logger.error('Could not add a WiFi profile: %s', error.strip())
             raise WifiError('error', f'The Pi could not set up "{ssid}".')

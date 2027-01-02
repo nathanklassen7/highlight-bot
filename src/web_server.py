@@ -95,6 +95,27 @@ def _camera_is_idle():
     return not _state_machine or _state_machine.state == State.IDLE
 
 
+def installed_version():
+    try:
+        return subprocess.check_output(
+            ['git', 'rev-parse', '--short', 'HEAD'], cwd=BASE_PATH,
+            text=True, timeout=3, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown'
+
+
+VERSION = installed_version()
+
+
+@app.route('/api/bot/version')
+def bot_version():
+    try:
+        status = (BASE_PATH / '.runtime' / 'status').read_text().strip()
+    except OSError:
+        status = 'No update check yet'
+    return jsonify({'commit': VERSION, 'status': status})
+
+
 @app.route('/api/bot/status')
 def bot_status():
     if not _state_machine:

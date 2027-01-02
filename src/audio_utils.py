@@ -1,5 +1,5 @@
 import json
-from subprocess import check_output, CalledProcessError
+from subprocess import CalledProcessError, check_output, Popen, TimeoutExpired
 import os
 import time
 
@@ -40,23 +40,34 @@ def get_timestamp():
         return float(line)
 
 
-def _kill_existing_jack_capture():
-    try:
-        check_output(['pkill', '-f', 'jack_capture'])
-        time.sleep(0.5)
-    except CalledProcessError:
-        pass
+def _buffer_duration():
+    with open('camera_config.json') as config:
+        return json.load(config)['buffer_duration']
+
+
+_capture = None
 
 
 def start_recording_audio():
-    _kill_existing_jack_capture()
+    global _capture
+    if _capture and _capture.poll() is None:
+        _capture.terminate()
+        try:
+            _capture.wait(timeout=2)
+        except TimeoutExpired:
+            _capture.kill()
+            _capture.wait()
 
     if os.path.exists(timestamp_file):
         os.remove(timestamp_file)
     if os.path.exists(AUDIO_BUFFER_FILE):
         os.remove(AUDIO_BUFFER_FILE)
 
-    check_output(['sh', 'jack_capture_start.sh'])
+    _capture = Popen([
+        'jack_capture', '-O', str(PORT), '--port', 'system:capture_1',
+        '--timemachine', '--timemachine-prebuffer', str(_buffer_duration()),
+        '-Hc', os.path.abspath('jack_finish.sh'), os.path.abspath(AUDIO_BUFFER_FILE),
+    ])
 
 
 def stop_recording_audio():
